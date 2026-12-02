@@ -40,6 +40,7 @@ jobs:
   plan:
     name: Plan infrastructure
     runs-on: ubuntu-latest
+    environment: plan
 
     env:
       TF_VAR_scaleway_access_key: ${{ secrets.SCALEWAY_ACCESS_KEY }}
