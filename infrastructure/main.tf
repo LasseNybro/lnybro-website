@@ -25,7 +25,8 @@ resource "scaleway_object_bucket" "website" {
   force_destroy = true
 
   tags = {
-    application = "lnybro-website"
+    application      = "lnybro-website"
+    trigger-workflow = "github-actions"
   }
 }
 
