@@ -31,6 +31,7 @@ jobs:
       website_bucket_name: ${{ steps.apply.outputs.website_bucket_name }}
 
     env:
+      TF_APPEND_USER_AGENT: "lnybro-opentofu-production"
       TF_VAR_scaleway_access_key: ${{ secrets.SCALEWAY_ACCESS_KEY }}
       TF_VAR_scaleway_secret_key: ${{ secrets.SCALEWAY_SECRET_KEY }}
       TF_VAR_scaleway_project_id: ${{ secrets.SCALEWAY_PROJECT_ID }}
