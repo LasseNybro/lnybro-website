@@ -1,0 +1,147 @@
+name: Deploy with OpenTofu
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'infrastructure/**/*.tf'
+      - 'infrastructure/.terraform.lock.hcl'
+      - 'frontend/**'
+      - '.github/workflows/deploy.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opentofu-production
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+
+jobs:
+  infrastructure:
+    name: Deploy infrastructure
+    runs-on: ubuntu-latest
+    environment: production
+
+    outputs:
+      website_bucket_name: ${{ steps.apply.outputs.website_bucket_name }}
+
+    env:
+      TF_VAR_scaleway_access_key: ${{ secrets.SCALEWAY_ACCESS_KEY }}
+      TF_VAR_scaleway_secret_key: ${{ secrets.SCALEWAY_SECRET_KEY }}
+      TF_VAR_scaleway_project_id: ${{ secrets.SCALEWAY_PROJECT_ID }}
+      TF_VAR_scaleway_region: ${{ vars.SCALEWAY_REGION || 'nl-ams' }}
+      TF_VAR_scaleway_zone: ${{ vars.SCALEWAY_ZONE || 'nl-ams-1' }}
+      TF_VAR_website_bucket_name: ${{ secrets.SCALEWAY_WEBSITE_BUCKET }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.10.0
+
+      - name: Initialize Scaleway state
+        working-directory: infrastructure
+        run: |
+          tofu init -reconfigure \
+            -backend-config="endpoint=https://s3.${{ vars.SCALEWAY_REGION || 'nl-ams' }}.scw.cloud" \
+            -backend-config="region=${{ vars.SCALEWAY_REGION || 'nl-ams' }}" \
+            -backend-config="bucket=lnybro-tfstates" \
+            -backend-config="key=lnybro-website/tofu.tfstate" \
+            -backend-config="access_key=${{ secrets.SCALEWAY_ACCESS_KEY }}" \
+            -backend-config="secret_key=${{ secrets.SCALEWAY_SECRET_KEY }}" \
+            -backend-config="skip_credentials_validation=true" \
+            -backend-config="skip_region_validation=true" \
+            -backend-config="skip_s3_checksum=true" \
+            -backend-config="use_path_style=true"
+
+      - name: Check formatting
+        working-directory: infrastructure
+        run: tofu fmt -check -recursive
+
+      - name: Validate
+        working-directory: infrastructure
+        run: tofu validate
+
+      - name: Apply
+        id: apply
+        working-directory: infrastructure
+        run: |
+          tofu apply -input=false -auto-approve
+          echo "website_bucket_name=$(tofu output -raw website_bucket_name)" >> "$GITHUB_OUTPUT"
+
+  frontend:
+    name: Build and upload frontend
+    needs: infrastructure
+    runs-on: ubuntu-latest
+
+    env:
+      SCALEWAY_ACCESS_KEY: ${{ secrets.SCALEWAY_ACCESS_KEY }}
+      SCALEWAY_SECRET_KEY: ${{ secrets.SCALEWAY_SECRET_KEY }}
+      SCALEWAY_REGION: ${{ vars.SCALEWAY_REGION || 'nl-ams' }}
+      SCALEWAY_WEBSITE_BUCKET: ${{ needs.infrastructure.outputs.website_bucket_name }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check for React project
+        id: package
+        shell: bash
+        run: |
+          if [[ -f frontend/package.json ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No frontend/package.json found yet; skipping the build and upload."
+          fi
+
+      - name: Install dependencies
+        if: steps.package.outputs.present == 'true'
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build React website
+        if: steps.package.outputs.present == 'true'
+        working-directory: frontend
+        run: npm run build
+
+      - name: Install rclone
+        if: steps.package.outputs.present == 'true'
+        run: sudo apt-get update && sudo apt-get install -y rclone
+
+      - name: Upload build to Scaleway
+        if: steps.package.outputs.present == 'true'
+        shell: bash
+        env:
+          RCLONE_CONFIG_SCALEWAY_TYPE: s3
+          RCLONE_CONFIG_SCALEWAY_PROVIDER: Scaleway
+          RCLONE_CONFIG_SCALEWAY_ENV_AUTH: false
+          RCLONE_CONFIG_SCALEWAY_ACCESS_KEY_ID: ${{ secrets.SCALEWAY_ACCESS_KEY }}
+          RCLONE_CONFIG_SCALEWAY_SECRET_ACCESS_KEY: ${{ secrets.SCALEWAY_SECRET_KEY }}
+          RCLONE_CONFIG_SCALEWAY_REGION: ${{ vars.SCALEWAY_REGION || 'nl-ams' }}
+          RCLONE_CONFIG_SCALEWAY_ENDPOINT: https://s3.${{ vars.SCALEWAY_REGION || 'nl-ams' }}.scw.cloud
+          RCLONE_CONFIG_SCALEWAY_ACL: public-read
+          RCLONE_CONFIG_SCALEWAY_NO_CHECK_BUCKET: true
+        run: |
+          if [[ -d frontend/dist ]]; then
+            BUILD_DIR=frontend/dist
+          elif [[ -d frontend/build ]]; then
+            BUILD_DIR=frontend/build
+          else
+            echo "No frontend/dist or frontend/build directory found."
+            exit 1
+          fi
+          rclone sync "$BUILD_DIR" "scaleway:$SCALEWAY_WEBSITE_BUCKET" --progress

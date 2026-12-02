@@ -1,0 +1,33 @@
+variable "scaleway_access_key" {
+  type        = string
+  description = "Scaleway API access key used by OpenTofu"
+  sensitive   = true
+}
+
+variable "scaleway_secret_key" {
+  type        = string
+  description = "Scaleway API secret key used by OpenTofu"
+  sensitive   = true
+}
+
+variable "scaleway_project_id" {
+  type        = string
+  description = "Scaleway project ID"
+}
+
+variable "scaleway_region" {
+  type        = string
+  description = "Scaleway region"
+  default     = "nl-ams"
+}
+
+variable "scaleway_zone" {
+  type        = string
+  description = "Scaleway availability zone"
+  default     = "nl-ams-1"
+}
+
+variable "website_bucket_name" {
+  type        = string
+  description = "Globally unique name for the Scaleway static website bucket"
+}

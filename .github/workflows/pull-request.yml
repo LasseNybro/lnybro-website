@@ -1,0 +1,86 @@
+name: Pull request checks
+
+on:
+  pull_request:
+    paths:
+      - 'infrastructure/**/*.tf'
+      - 'infrastructure/.terraform.lock.hcl'
+      - 'frontend/**'
+      - '.github/workflows/pull-request.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+
+jobs:
+  frontend-tests:
+    name: Test frontend
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
+
+  plan:
+    name: Plan infrastructure
+    runs-on: ubuntu-latest
+
+    env:
+      TF_VAR_scaleway_access_key: ${{ secrets.SCALEWAY_ACCESS_KEY }}
+      TF_VAR_scaleway_secret_key: ${{ secrets.SCALEWAY_SECRET_KEY }}
+      TF_VAR_scaleway_project_id: ${{ secrets.SCALEWAY_PROJECT_ID }}
+      TF_VAR_scaleway_region: ${{ vars.SCALEWAY_REGION || 'nl-ams' }}
+      TF_VAR_scaleway_zone: ${{ vars.SCALEWAY_ZONE || 'nl-ams-1' }}
+      TF_VAR_website_bucket_name: ${{ secrets.SCALEWAY_WEBSITE_BUCKET }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.10.0
+
+      - name: Initialize Scaleway state
+        working-directory: infrastructure
+        run: |
+          tofu init -reconfigure \
+            -backend-config="endpoint=https://s3.${{ vars.SCALEWAY_REGION || 'nl-ams' }}.scw.cloud" \
+            -backend-config="region=${{ vars.SCALEWAY_REGION || 'nl-ams' }}" \
+            -backend-config="bucket=lnybro-tfstates" \
+            -backend-config="key=lnybro-website/tofu.tfstate" \
+            -backend-config="access_key=${{ secrets.SCALEWAY_ACCESS_KEY }}" \
+            -backend-config="secret_key=${{ secrets.SCALEWAY_SECRET_KEY }}" \
+            -backend-config="skip_credentials_validation=true" \
+            -backend-config="skip_region_validation=true" \
+            -backend-config="skip_s3_checksum=true" \
+            -backend-config="use_path_style=true"
+
+      - name: Check formatting
+        working-directory: infrastructure
+        run: tofu fmt -check -recursive
+
+      - name: Validate
+        working-directory: infrastructure
+        run: tofu validate
+
+      - name: Create plan
+        working-directory: infrastructure
+        run: tofu plan -input=false
