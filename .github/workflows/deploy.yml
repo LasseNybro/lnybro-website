@@ -73,8 +73,6 @@ jobs:
       - name: Apply
         id: apply
         working-directory: infrastructure
-        env:
-          TF_APPEND_USER_AGENT: "lnybro-opentofu-production"
         run: |
           tofu apply -input=false -auto-approve
           echo "website_bucket_name=$(tofu output -raw website_bucket_name)" >> "$GITHUB_OUTPUT"
