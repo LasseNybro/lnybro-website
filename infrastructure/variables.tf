@@ -31,3 +31,15 @@ variable "website_bucket_name" {
   type        = string
   description = "Globally unique name for the Scaleway static website bucket"
 }
+
+variable "website_domain" {
+  type        = string
+  description = "Custom domain for the static website"
+  default     = "lnybro.dk"
+}
+
+variable "manage_scaleway_dns" {
+  type        = bool
+  description = "Manage lnybro.dk DNS records in Scaleway Domains and DNS"
+  default     = false
+}
