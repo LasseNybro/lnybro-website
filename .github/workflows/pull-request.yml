@@ -84,4 +84,6 @@ jobs:
 
       - name: Create plan
         working-directory: infrastructure
+        env:
+          TF_APPEND_USER_AGENT: "lnybro-opentofu-plan"
         run: tofu plan -input=false
