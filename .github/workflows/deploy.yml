@@ -76,7 +76,14 @@ jobs:
         working-directory: infrastructure
         run: |
           tofu apply -input=false -auto-approve
-          echo "website_bucket_name=$(tofu output -raw website_bucket_name)" >> "$GITHUB_OUTPUT"
+
+          BUCKET_NAME=$(tofu output -raw website_bucket_name)
+          if [[ -z "$BUCKET_NAME" ]]; then
+            echo "OpenTofu website_bucket_name output is empty."
+            exit 1
+          fi
+
+          echo "website_bucket_name=$BUCKET_NAME" >> "$GITHUB_OUTPUT"
 
   frontend:
     name: Build and upload frontend
@@ -87,7 +94,7 @@ jobs:
       SCALEWAY_ACCESS_KEY: ${{ secrets.SCALEWAY_ACCESS_KEY }}
       SCALEWAY_SECRET_KEY: ${{ secrets.SCALEWAY_SECRET_KEY }}
       SCALEWAY_REGION: ${{ vars.SCALEWAY_REGION || 'nl-ams' }}
-      SCALEWAY_WEBSITE_BUCKET: ${{ needs.infrastructure.outputs.website_bucket_name }}
+      SCALEWAY_WEBSITE_BUCKET: ${{ secrets.SCALEWAY_WEBSITE_BUCKET }}
 
     steps:
       - name: Checkout
