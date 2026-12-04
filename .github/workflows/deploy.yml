@@ -135,8 +135,15 @@ jobs:
           RCLONE_CONFIG_SCALEWAY_REGION: ${{ vars.SCALEWAY_REGION || 'nl-ams' }}
           RCLONE_CONFIG_SCALEWAY_ENDPOINT: https://s3.${{ vars.SCALEWAY_REGION || 'nl-ams' }}.scw.cloud
           RCLONE_CONFIG_SCALEWAY_ACL: public-read
-          RCLONE_CONFIG_SCALEWAY_NO_CHECK_BUCKET: true
+          RCLONE_CONFIG_SCALEWAY_NO_CHECK_BUCKET: false
         run: |
+          if [[ -z "$SCALEWAY_WEBSITE_BUCKET" ]]; then
+            echo "The infrastructure job returned an empty website bucket name."
+            exit 1
+          fi
+
+          rclone lsd "scaleway:$SCALEWAY_WEBSITE_BUCKET" >/dev/null
+
           if [[ -d frontend/dist ]]; then
             BUILD_DIR=frontend/dist
           elif [[ -d frontend/build ]]; then
