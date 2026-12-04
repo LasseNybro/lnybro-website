@@ -43,25 +43,8 @@ Create a GitHub environment named `production` if you want manual deployment app
 
 ## HTTPS custom domain
 
-OpenTofu creates a Scaleway Edge Services pipeline for the website bucket. It also requests and renews a managed Scaleway TLS certificate for:
+OpenTofu creates a Scaleway Edge Services pipeline for the website bucket and requests a managed Scaleway TLS certificate.
 
-- `lnybro.dk`
-- `www.lnybro.dk`
+DNS is managed externally at the `lnybro.dk` registrar/provider. After deployment, configure the provider with an `ALIAS` or `ANAME` record for the apex domain and a `CNAME` for `www` using the Edge Services target hostname shown in the Scaleway Console.
 
-Repository variables:
-
-| Name | Default | Purpose |
-|---|---|---|
-| `WEBSITE_DOMAIN` | `lnybro.dk` | Custom website domain |
-| `MANAGE_SCALEWAY_DNS` | `false` | Create DNS records in Scaleway Domains and DNS |
-
-Leave `MANAGE_SCALEWAY_DNS` disabled unless `lnybro.dk` is already managed by Scaleway DNS. The infrastructure output `edge_services_default_fqdn` gives the target for DNS.
-
-If DNS is managed externally, configure the registrar/provider as follows:
-
-- Apex `lnybro.dk`: use an `ALIAS` or `ANAME` record targeting `edge_services_default_fqdn`
-- `www.lnybro.dk`: use a `CNAME` targeting `edge_services_default_fqdn`
-
-If the DNS provider does not support ALIAS/ANAME for the apex, delegate the domain's nameservers to Scaleway DNS and enable `MANAGE_SCALEWAY_DNS=true`, or use a provider capable of apex ALIAS records.
-
-Certificate issuance starts after the domain names are attached and DNS is pointed at Edge Services. HTTP-to-HTTPS redirection is not available in the bucket or Edge Services configuration by itself; configure a provider-level redirect rule or redirect page at the domain provider, if supported, after DNS and certificate verification are working.
+Certificate issuance starts after the domain names are attached to Edge Services and the DNS records point to the pipeline.

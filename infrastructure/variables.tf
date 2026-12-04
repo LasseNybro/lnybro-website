@@ -37,9 +37,3 @@ variable "website_domain" {
   description = "Custom domain for the static website"
   default     = "lnybro.dk"
 }
-
-variable "manage_scaleway_dns" {
-  type        = bool
-  description = "Manage lnybro.dk DNS records in Scaleway Domains and DNS"
-  default     = false
-}
