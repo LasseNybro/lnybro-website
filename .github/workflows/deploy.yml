@@ -89,6 +89,7 @@ jobs:
     name: Build and upload frontend
     needs: infrastructure
     runs-on: ubuntu-latest
+    environment: production
 
     env:
       SCALEWAY_ACCESS_KEY: ${{ secrets.SCALEWAY_ACCESS_KEY }}
@@ -145,7 +146,7 @@ jobs:
           RCLONE_CONFIG_SCALEWAY_NO_CHECK_BUCKET: false
         run: |
           if [[ -z "$SCALEWAY_WEBSITE_BUCKET" ]]; then
-            echo "The infrastructure job returned an empty website bucket name."
+            echo "GitHub repository secret SCALEWAY_WEBSITE_BUCKET is missing or empty."
             exit 1
           fi
 
