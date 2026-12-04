@@ -38,7 +38,6 @@ jobs:
       TF_VAR_scaleway_zone: ${{ vars.SCALEWAY_ZONE || 'nl-ams-1' }}
       TF_VAR_website_bucket_name: ${{ secrets.SCALEWAY_WEBSITE_BUCKET }}
       TF_VAR_website_domain: ${{ vars.WEBSITE_DOMAIN || 'lnybro.dk' }}
-      TF_VAR_manage_scaleway_dns: ${{ vars.MANAGE_SCALEWAY_DNS || 'false' }}
 
     steps:
       - name: Checkout
