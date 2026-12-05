@@ -44,21 +44,32 @@ resource "scaleway_edge_services_tls_stage" "website" {
   project_id          = var.scaleway_project_id
 }
 
-# The DNS stage endpoint is currently not implemented by Scaleway for this project/API.
-# resource "scaleway_edge_services_dns_stage" "website" {
-#   pipeline_id  = scaleway_edge_services_pipeline.website.id
-#   tls_stage_id = scaleway_edge_services_tls_stage.website.id
-#   fqdns        = [var.website_domain, "www.${var.website_domain}"]
-#   project_id   = var.scaleway_project_id
-# }
+# The DNS stage attaches custom domains and exposes default_fqdn. It is disabled because
+# POST /edge-services/v1beta1/pipelines/{id}/dns-stages currently returns
+# 404 "Not Implemented" (provider 2.94.1, starter plan). Enable it once Scaleway supports it.
+resource "scaleway_edge_services_dns_stage" "website" {
+  pipeline_id  = scaleway_edge_services_pipeline.website.id
+  tls_stage_id = scaleway_edge_services_tls_stage.website.id
+  fqdns        = var.edge_custom_fqdns
+  project_id   = var.scaleway_project_id
 
-# The head stage depends on the DNS stage above.
-# resource "scaleway_edge_services_head_stage" "website" {
-#   pipeline_id   = scaleway_edge_services_pipeline.website.id
-#   head_stage_id = scaleway_edge_services_dns_stage.website.id
-# }
+  lifecycle {
+    enabled = var.enable_edge_dns_stage
+  }
+}
 
-# output "edge_services_default_fqdn" {
-#   description = "Generated Edge Services hostname for the custom domain"
-#   value       = scaleway_edge_services_dns_stage.website.default_fqdn
-# }
+# Sets the pipeline's first stage. Without it Scaleway reports pipeline_missing_head_stage
+# and the console cannot load the pipeline. Uses the TLS stage while the DNS stage is disabled.
+resource "scaleway_edge_services_head_stage" "website" {
+  pipeline_id = scaleway_edge_services_pipeline.website.id
+  head_stage_id = (
+    var.enable_edge_dns_stage
+    ? scaleway_edge_services_dns_stage.website.id
+    : scaleway_edge_services_tls_stage.website.id
+  )
+}
+
+output "edge_services_default_fqdn" {
+  description = "Edge Services endpoint; point custom domain CNAME records at this hostname"
+  value       = var.enable_edge_dns_stage ? scaleway_edge_services_dns_stage.website.default_fqdn : null
+}
