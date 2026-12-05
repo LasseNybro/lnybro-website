@@ -1,9 +1,9 @@
 # Edge Services serves the website over HTTPS and provides caching and a managed TLS certificate.
 #
-# All Edge Services resources are switched by var.enable_edge_services. They are disabled while
-# the pipeline is rebuilt in the console: the provider's dns-stages and set-head-stage calls
-# return 404 on the old pipeline. Keep this disabled until the console-built pipeline is
-# imported, or a deploy will create a second (paid) pipeline.
+# All Edge Services resources are switched by var.enable_edge_services. The previous pipeline was
+# created without a DNS stage, and adding one later failed (dns-stages and set-head-stage both
+# returned 404), so the pipeline, DNS stage and head stage are created together in one apply.
+# Only one pipeline is included in the starter plan; each extra one costs EUR 4/month.
 
 resource "scaleway_edge_services_pipeline" "website" {
   name        = "lnybro-website"
@@ -54,9 +54,8 @@ resource "scaleway_edge_services_tls_stage" "website" {
   }
 }
 
-# The DNS stage attaches custom domains and exposes default_fqdn. It is separately disabled because
-# POST /edge-services/v1beta1/pipelines/{id}/dns-stages returned 404 "Not Implemented"
-# (provider 2.94.1, starter plan, request 69de44a4-88bd-4b01-9ce4-5b3baedf5291).
+# The DNS stage attaches custom domains and exposes default_fqdn. Adding it to an existing pipeline
+# returned 404 "Not Implemented" (provider 2.94.1, request 69de44a4-88bd-4b01-9ce4-5b3baedf5291).
 resource "scaleway_edge_services_dns_stage" "website" {
   pipeline_id  = scaleway_edge_services_pipeline.website.id
   tls_stage_id = scaleway_edge_services_tls_stage.website.id
@@ -69,7 +68,7 @@ resource "scaleway_edge_services_dns_stage" "website" {
 }
 
 # Sets the pipeline's first stage. Without it Scaleway reports pipeline_missing_head_stage
-# and the console cannot load the pipeline. Uses the TLS stage while the DNS stage is disabled.
+# and the console cannot load the pipeline. Falls back to the TLS stage if the DNS stage is disabled.
 # POST .../set-head-stage returned 404 "Not Found" (request f8569e64-d071-46be-b220-e07eac3df0d7).
 resource "scaleway_edge_services_head_stage" "website" {
   pipeline_id = scaleway_edge_services_pipeline.website.id

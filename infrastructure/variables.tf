@@ -41,13 +41,13 @@ variable "website_domain" {
 variable "enable_edge_services" {
   type        = bool
   description = "Create the Edge Services pipeline and its stages. Disabling it destroys any existing pipeline managed here."
-  default     = false
+  default     = true
 }
 
 variable "enable_edge_dns_stage" {
   type        = bool
-  description = "Create the Edge Services DNS stage. Disabled while Scaleway's dns-stages endpoint returns 404 Not Implemented."
-  default     = false
+  description = "Create the Edge Services DNS stage and make it the head stage. Enable together with enable_edge_services: a pipeline created without a DNS stage could not get one added later (404 Not Implemented)."
+  default     = true
 }
 
 variable "edge_custom_fqdns" {
