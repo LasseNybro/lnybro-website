@@ -27,9 +27,6 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
 
-    outputs:
-      website_bucket_name: ${{ steps.apply.outputs.website_bucket_name }}
-
     env:
       TF_VAR_scaleway_access_key: ${{ secrets.SCALEWAY_ACCESS_KEY }}
       TF_VAR_scaleway_secret_key: ${{ secrets.SCALEWAY_SECRET_KEY }}
@@ -74,7 +71,6 @@ jobs:
         run: tofu validate
 
       - name: Apply
-        id: apply
         working-directory: infrastructure
         run: |
           tofu apply -input=false -auto-approve
