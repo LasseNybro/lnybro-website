@@ -1,5 +1,5 @@
-# DNS zone/record resources will be added once Scaleway provides a concrete
-# Edge Services target hostname for lnybro.dk and www.lnybro.dk.
+# Edge Services custom-domain/DNS stages are not managed here until the
+# Scaleway API supports their creation in this project and region.
 
 resource "scaleway_domain_record" "apex" {
   dns_zone = var.website_domain

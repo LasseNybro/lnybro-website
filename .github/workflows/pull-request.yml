@@ -61,7 +61,7 @@ jobs:
       - name: Set up OpenTofu
         uses: opentofu/setup-opentofu@v1
         with:
-          tofu_version: 1.10.0
+          tofu_version: 1.12.3
 
       - name: Initialize Scaleway state
         working-directory: infrastructure
