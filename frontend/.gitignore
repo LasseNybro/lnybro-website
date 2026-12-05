@@ -1,0 +1,11 @@
+# Installed by `npm ci` in the pipeline
+node_modules/
+
+# Build output; the deploy workflow builds and uploads it
+dist/
+build/
+
+# Logs and local environment files
+npm-debug.log*
+.env
+.env.*
