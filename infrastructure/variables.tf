@@ -38,6 +38,12 @@ variable "website_domain" {
   default     = "lnybro.dk"
 }
 
+variable "enable_edge_services" {
+  type        = bool
+  description = "Create the Edge Services pipeline and its stages. Disabling it destroys any existing pipeline managed here."
+  default     = false
+}
+
 variable "enable_edge_dns_stage" {
   type        = bool
   description = "Create the Edge Services DNS stage. Disabled while Scaleway's dns-stages endpoint returns 404 Not Implemented."
