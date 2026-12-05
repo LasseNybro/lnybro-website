@@ -52,6 +52,6 @@ variable "enable_edge_dns_stage" {
 
 variable "edge_custom_fqdns" {
   type        = list(string)
-  description = "Custom domains to attach to the Edge Services pipeline. Leave empty until the registrar's DNS records point at edge_services_default_fqdn."
-  default     = []
+  description = "Custom domains to attach to the Edge Services pipeline. Each must already have a CNAME record pointing at edge_services_default_fqdn."
+  default     = ["www.lnybro.dk"]
 }
