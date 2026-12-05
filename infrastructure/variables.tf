@@ -37,3 +37,15 @@ variable "website_domain" {
   description = "Custom domain for the static website"
   default     = "lnybro.dk"
 }
+
+variable "enable_edge_dns_stage" {
+  type        = bool
+  description = "Create the Edge Services DNS stage. Disabled while Scaleway's dns-stages endpoint returns 404 Not Implemented."
+  default     = false
+}
+
+variable "edge_custom_fqdns" {
+  type        = list(string)
+  description = "Custom domains to attach to the Edge Services pipeline. Leave empty until the registrar's DNS records point at edge_services_default_fqdn."
+  default     = []
+}
