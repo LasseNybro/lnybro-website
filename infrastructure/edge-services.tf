@@ -43,3 +43,20 @@ resource "scaleway_edge_services_tls_stage" "website" {
   managed_certificate = true
   project_id          = var.scaleway_project_id
 }
+
+resource "scaleway_edge_services_dns_stage" "website" {
+  pipeline_id  = scaleway_edge_services_pipeline.website.id
+  tls_stage_id = scaleway_edge_services_tls_stage.website.id
+  fqdns        = [var.website_domain, "www.${var.website_domain}"]
+  project_id   = var.scaleway_project_id
+}
+
+resource "scaleway_edge_services_head_stage" "website" {
+  pipeline_id   = scaleway_edge_services_pipeline.website.id
+  head_stage_id = scaleway_edge_services_dns_stage.website.id
+}
+
+output "edge_services_default_fqdn" {
+  description = "Generated Edge Services hostname for the custom domain"
+  value       = scaleway_edge_services_dns_stage.website.default_fqdn
+}
