@@ -85,8 +85,6 @@ jobs:
             exit 1
           fi
 
-          echo "website_bucket_name=$BUCKET_NAME" >> "$GITHUB_OUTPUT"
-
   frontend:
     name: Build and upload frontend
     needs: infrastructure
