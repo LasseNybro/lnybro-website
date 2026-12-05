@@ -30,33 +30,13 @@ resource "scaleway_edge_services_backend_stage" "website" {
   }
 }
 
-resource "scaleway_edge_services_route_stage" "website" {
-  pipeline_id  = scaleway_edge_services_pipeline.website.id
-  waf_stage_id = scaleway_edge_services_waf_stage.website.id
-  project_id   = var.scaleway_project_id
-
-  lifecycle {
-    enabled = var.enable_edge_services
-  }
-}
-
-resource "scaleway_edge_services_waf_stage" "website" {
+# No WAF or route stage: WAF is a paid add-on (EUR 4/month) on the starter plan, and the route
+# stage only exists to send traffic through the WAF. Chain: DNS -> TLS -> Cache -> Backend.
+resource "scaleway_edge_services_cache_stage" "website" {
   pipeline_id      = scaleway_edge_services_pipeline.website.id
   backend_stage_id = scaleway_edge_services_backend_stage.website.id
-  mode             = "enable"
-  paranoia_level   = 2
   project_id       = var.scaleway_project_id
-
-  lifecycle {
-    enabled = var.enable_edge_services
-  }
-}
-
-resource "scaleway_edge_services_cache_stage" "website" {
-  pipeline_id    = scaleway_edge_services_pipeline.website.id
-  route_stage_id = scaleway_edge_services_route_stage.website.id
-  project_id     = var.scaleway_project_id
-  fallback_ttl   = 3600
+  fallback_ttl     = 3600
 
   lifecycle {
     enabled = var.enable_edge_services
