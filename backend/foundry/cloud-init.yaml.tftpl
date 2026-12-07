@@ -68,6 +68,12 @@ write_files:
       RCLONE_CONFIG_BACKUP_SECRET_ACCESS_KEY=${backup_secret_key}
       RCLONE_CONFIG_BACKUP_REGION=${backup_region}
       RCLONE_CONFIG_BACKUP_ENDPOINT=https://s3.${backup_region}.scw.cloud
+  # Let unattended-upgrades also install Node.js updates (same major version) from NodeSource.
+  - path: /etc/apt/apt.conf.d/52unattended-upgrades-nodesource
+    content: |
+      Unattended-Upgrade::Origins-Pattern {
+          "site=deb.nodesource.com";
+      };
   - path: /etc/caddy/Caddyfile
     defer: true
     content: |
@@ -87,8 +93,9 @@ write_files:
       }
 
 runcmd:
-  # Foundry needs a current Node.js LTS; Ubuntu's own package is too old.
-  - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  # Foundry v14 and newer need Node.js 24 (LTS until April 2028); Ubuntu's own package is too old.
+  # Foundry v13 and older do not run on Node.js 24.
+  - curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
   - apt-get install -y nodejs
   - mkdir -p /opt/foundry/app
   - chown -R foundry:foundry /opt/foundry/app /opt/foundry/data

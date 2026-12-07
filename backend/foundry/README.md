@@ -68,7 +68,8 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
    ```
 
    Get the URL from foundryvtt.com → your profile → **Purchased Licenses**: choose the **Node.js** build and
-   copy the **Timed URL** (it expires after a few minutes).
+   copy the **Timed URL** (it expires after a few minutes). Pick **Foundry v14 or newer**: the server runs
+   Node.js 24, which v13 and older do not support.
 7. **License and admin password.** Open https://foundry.lnybro.dk, enter the license key, and set an
    administrator password in the Configuration tab **straight away**: until then anyone who finds the URL
    can open the setup screen.
@@ -80,6 +81,11 @@ Remember that the server may be powered off: start it with the **Foundry power**
 - **Update Foundry:** run `install-foundry.sh` again with a new timed URL. Worlds are kept; the previous
   version is kept in `/opt/foundry/app.previous`.
 - **OS updates:** security updates install automatically (unattended-upgrades).
+- **Node.js:** version 24 from the NodeSource apt repository. unattended-upgrades is configured to install its
+  minor and patch updates too (`/etc/apt/apt.conf.d/52unattended-upgrades-nodesource`); a running Foundry picks
+  them up the next time it starts. Node.js 24 is supported until April 30, 2028. To move to a newer major version later, check that
+  Foundry supports it, then on the server run `curl -fsSL https://deb.nodesource.com/setup_<version>.x | bash -`
+  and `apt-get install -y nodejs`, restart Foundry, and update `cloud-init.yaml.tftpl` to match.
 - **Logs:** `journalctl -u foundry`, `journalctl -u foundry-backup`, `journalctl -u caddy`.
 - **Manual backup:** `systemctl start foundry-backup.service` (leaves Foundry stopped), or
   `set -a; . /etc/foundry/backup.env; set +a; /opt/foundry/bin/backup.sh --restart`.
