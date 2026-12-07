@@ -1,0 +1,81 @@
+# Foundry VTT server
+
+A Scaleway DEV1-S instance (2 vCPU, 2 GB RAM, 20 GB block storage, nl-ams-1) that runs
+[Foundry Virtual Tabletop](https://foundryvtt.com) at https://foundry.lnybro.dk.
+The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundry.tf). This folder holds what runs on the server.
+
+| File | Purpose |
+|---|---|
+| `cloud-init.yaml.tftpl` | First-boot setup: packages, Node.js, Caddy, users, files, swap, timezone |
+| `foundry.service` | systemd unit that runs Foundry as the `foundry` user on port 30000 |
+| `start-foundry.sh` | Finds Foundry's `main.js` and starts it with the data folder |
+| `install-foundry.sh` | Installs or updates Foundry from a licensed download link |
+| `backup.sh`, `foundry-backup.service`, `foundry-backup.timer` | Nightly backup to Object Storage at 23:50 |
+| `scheduler/power.sh` | Powers the server on/off; used by the scheduled jobs and the GitHub workflow |
+
+## How it runs
+
+- **Schedule:** Serverless Jobs power the server on at 16:00 Mon–Fri and at 06:00 Sat–Sun, and off at
+  00:00 every day (Europe/Copenhagen). Powered off, only the IP address and disk are billed.
+- **Outside the schedule:** run the **Foundry power** workflow in GitHub Actions (Actions → Foundry power →
+  Run workflow → `poweron`). The server then runs until the next 00:00 power-off. It takes 1–2 minutes to boot.
+- **HTTPS:** Caddy serves `foundry.lnybro.dk` with an automatic Let's Encrypt certificate and forwards to Foundry.
+- **Backups:** at 23:50 Foundry is stopped and the data folder is synced to the `lnybro-foundry-backups` bucket:
+  `current/` mirrors the data, and changed or deleted files are kept in `archive/<date>/` for 30 days.
+  **Foundry closes at 23:50**, so games should wrap up before then.
+- **Isolation:** everything is in its own Scaleway project, `foundry`. The server's backup key and the
+  scheduler's key only have access to that project.
+
+## First-time setup
+
+1. **Deploy prerequisites.** The API key in the `SCALEWAY_ACCESS_KEY`/`SCALEWAY_SECRET_KEY` secrets must be
+   allowed to create projects and IAM applications, policies and API keys at the organization level
+   (for example the `ProjectManager` and `IAMManager` permission sets), in addition to what the website needs.
+2. **SSH key.** Add your public SSH key under IAM → SSH keys in the Scaleway console. New servers get it
+   automatically; there is no password login.
+3. **Deploy.** Merge to `main`. The deploy workflow creates the project, server, bucket and jobs.
+   Note the `foundry_ipv4` output in the workflow log (or the server's IP in the console).
+4. **DNS.** At the `lnybro.dk` registrar, add an `A` record: `foundry` → the `foundry_ipv4` address.
+   Caddy keeps retrying the certificate until the record resolves.
+5. **Install Foundry.** First-boot setup takes a few minutes. Then:
+
+   ```sh
+   ssh root@<foundry_ipv4>
+   cloud-init status --wait          # wait for first-boot setup to finish
+   /opt/foundry/bin/install-foundry.sh '<timed download URL>'
+   ```
+
+   Get the URL from foundryvtt.com → your profile → **Purchased Licenses**: choose the **Node.js** build and
+   copy the **Timed URL** (it expires after a few minutes).
+6. **License and admin password.** Open https://foundry.lnybro.dk, enter the license key, and set an
+   administrator password in the Configuration tab **straight away**: until then anyone who finds the URL
+   can open the setup screen.
+
+Remember that the server may be powered off: start it with the **Foundry power** workflow first if needed.
+
+## Maintenance
+
+- **Update Foundry:** run `install-foundry.sh` again with a new timed URL. Worlds are kept; the previous
+  version is kept in `/opt/foundry/app.previous`.
+- **OS updates:** security updates install automatically (unattended-upgrades).
+- **Logs:** `journalctl -u foundry`, `journalctl -u foundry-backup`, `journalctl -u caddy`.
+- **Manual backup:** `systemctl start foundry-backup.service` (leaves Foundry stopped), or
+  `set -a; . /etc/foundry/backup.env; set +a; /opt/foundry/bin/backup.sh --restart`.
+- **Restore:** stop Foundry, then
+  `set -a; . /etc/foundry/backup.env; set +a; rclone sync "backup:$BACKUP_BUCKET/current" /opt/foundry/data`,
+  `chown -R foundry:foundry /opt/foundry/data`, and start Foundry.
+- **Changing files in this folder:** cloud-init only runs on the first boot, and OpenTofu ignores changes to it
+  so the server is never replaced by accident. Copy changed files to the server over SSH, or take a backup,
+  replace the server (`tofu apply -replace=scaleway_instance_server.foundry`), reinstall Foundry and restore.
+- **Changing the schedule:** edit `foundry_power_schedule` in `infrastructure/foundry.tf`, and the backup time in
+  `foundry-backup.timer` if the power-off time changes.
+
+## Cost (estimate, excl. VAT)
+
+| Item | ~€/month |
+|---|---|
+| DEV1-S compute, ~330 h | ~2.95 |
+| Routed IPv4 | ~2.92 |
+| Block storage, 20 GB | ~1.50 |
+| Backups and scheduled jobs | < 0.20 |
+| **Total** | **~7.50** |

@@ -1,11 +1,10 @@
 # Architecture: Scaleway setup
 
-The repository holds two projects so far:
+The repository holds three projects so far:
 
 - **Scaleway setup** (`.github/workflows/`, `infrastructure/main.tf`): the CI/CD pipeline and the OpenTofu state bucket. It is the platform that tests, plans and deploys everything else. This file covers it.
 - **Website** (`infrastructure/website.tf`, `frontend/`): the infrastructure that serves https://www.lnybro.dk and routes traffic to it, plus the React single-page app it serves. See [frontend/ARCHITECTURE.md](frontend/ARCHITECTURE.md).
-
-`backend/` is reserved for later work, with an API planned at a subdomain such as `api.lnybro.dk`.
+- **Foundry VTT** (`infrastructure/foundry.tf`, `backend/foundry/`): a scheduled Foundry Virtual Tabletop server at https://foundry.lnybro.dk, in its own Scaleway project. See [backend/foundry/ARCHITECTURE.md](backend/foundry/ARCHITECTURE.md).
 
 ## CI/CD pipeline and state
 
@@ -36,18 +35,28 @@ flowchart TB
     end
 
     website["Website infrastructure<br/>(website.tf, see frontend/ARCHITECTURE.md)"]
+    foundry["Foundry VTT infrastructure<br/>(foundry.tf, see backend/foundry/ARCHITECTURE.md)"]
+
+    subgraph power["Manual run (foundry-power.yml, workflow_dispatch)"]
+        pw["Power poweron / poweroff<br/>scheduler/power.sh"]
+    end
 
     p -.->|read state| state
     a -->|read / write state| state
     a -->|create / update| website
+    a -->|create / update| foundry
     f -->|sync build to website bucket| website
+    gh -->|run workflow| power
+    pw -->|start / stop server| foundry
 
     secrets{{"GitHub secrets<br/>SCALEWAY_ACCESS_KEY · SECRET_KEY<br/>PROJECT_ID · WEBSITE_BUCKET"}}
     secrets -.-> pr
     secrets -.-> deploy
+    secrets -.-> power
 ```
 
 - The `lnybro-tfstates` bucket is a prerequisite created outside OpenTofu. `main.tf` only declares the empty `s3` backend and the Scaleway provider; the workflows pass the bucket, key and S3 endpoint to `tofu init`.
-- Both workflows run only when `infrastructure/**/*.tf`, the lock file, `frontend/**` or the workflow file itself changes.
+- The pull request and deploy workflows run only when `infrastructure/**/*.tf`, the lock file, `frontend/**`, `backend/foundry/**` or the workflow file itself changes.
+- `foundry-power.yml` runs only by hand and uses only `SCALEWAY_SECRET_KEY`.
 - Deploys share the concurrency group `opentofu-production`, so two applies never run at once.
 - The pull request plan never changes infrastructure.

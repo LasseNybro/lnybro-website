@@ -4,9 +4,9 @@
 
 - `infrastructure/`: OpenTofu configuration and Scaleway resources
 - `frontend/`: React application
-- `backend/`: Reserved for future backend code
+- `backend/`: Backend code. `backend/foundry/` holds the Foundry VTT server setup; see [backend/foundry/README.md](backend/foundry/README.md).
 
-Architecture diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) (CI/CD and state) and [frontend/ARCHITECTURE.md](frontend/ARCHITECTURE.md) (website infrastructure).
+Architecture diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) (CI/CD and state), [frontend/ARCHITECTURE.md](frontend/ARCHITECTURE.md) (website infrastructure) and [backend/foundry/ARCHITECTURE.md](backend/foundry/ARCHITECTURE.md) (Foundry VTT server).
 
 ## GitHub configuration
 
@@ -36,7 +36,7 @@ Create a GitHub environment named `production` if you want manual deployment app
 
 ## Behavior
 
-- Pull requests changing `infrastructure/` run formatting, validation, and `tofu plan`.
+- Pull requests changing `infrastructure/` or `backend/foundry/` run formatting, validation, and `tofu plan`.
 - Pull request plans do not apply infrastructure changes.
 - Pushes to `main` first apply the Scaleway infrastructure.
 - If `frontend/package.json` exists, the workflow installs dependencies, builds the React app, and syncs `frontend/dist` or `frontend/build` to the Scaleway website bucket.
@@ -52,3 +52,11 @@ DNS is managed by hand at the `lnybro.dk` registrar, not by OpenTofu. After depl
 The bare domain `lnybro.dk` is not used: the registrar has no `ALIAS`/`ANAME` record type or redirect feature, and refuses a `CNAME` on `@`. The site is served only at `https://www.lnybro.dk`.
 
 Certificate issuance starts after the domain names are attached to Edge Services and the DNS records point to the pipeline.
+
+## Foundry VTT server
+
+`infrastructure/foundry.tf` creates a separate Scaleway project `foundry` with the Foundry server, its backup bucket and its power schedule. This needs the deploy API key to be allowed to create projects and IAM applications, policies and API keys.
+
+After deployment, add an `A` record for `foundry` at the registrar pointing at the `foundry_ipv4` output, then install Foundry as described in [backend/foundry/README.md](backend/foundry/README.md).
+
+The **Foundry power** workflow (`foundry-power.yml`) starts or stops the server by hand. It uses the `SCALEWAY_SECRET_KEY` secret.

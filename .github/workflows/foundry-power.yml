@@ -1,0 +1,49 @@
+name: Foundry power
+
+# Starts or stops the Foundry server outside its schedule, e.g. so the GM can prepare a session
+# on a weekday morning. A server started here keeps running until the scheduled 00:00 power-off.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Start or stop the Foundry server
+        type: choice
+        options:
+          - poweron
+          - poweroff
+        default: poweron
+
+permissions:
+  contents: read
+
+jobs:
+  power:
+    name: Power ${{ inputs.action }}
+    runs-on: ubuntu-latest
+
+    env:
+      SCW_SECRET_KEY: ${{ secrets.SCALEWAY_SECRET_KEY }}
+      SCW_ZONE: ${{ vars.SCALEWAY_ZONE || 'nl-ams-1' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Find the Foundry server
+        id: server
+        run: |
+          id=$(curl -fsS -H "X-Auth-Token: $SCW_SECRET_KEY" \
+            "https://api.scaleway.com/instance/v1/zones/$SCW_ZONE/servers?name=foundry&tags=foundry" \
+            | jq -r '.servers[] | select(.name == "foundry") | .id' | head -n 1)
+          if [[ -z "$id" ]]; then
+            echo "No server named foundry found in $SCW_ZONE."
+            exit 1
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+      - name: Power ${{ inputs.action }}
+        env:
+          ACTION: ${{ inputs.action }}
+          SERVER_ID: ${{ steps.server.outputs.id }}
+        run: sh backend/foundry/scheduler/power.sh

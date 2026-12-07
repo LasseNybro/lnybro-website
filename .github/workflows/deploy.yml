@@ -8,6 +8,7 @@ on:
       - 'infrastructure/**/*.tf'
       - 'infrastructure/.terraform.lock.hcl'
       - 'frontend/**'
+      - 'backend/foundry/**'
       - '.github/workflows/deploy.yml'
 
 permissions:

@@ -1,0 +1,92 @@
+#cloud-config
+# First-boot setup for the Foundry VTT server. Rendered by infrastructure/foundry.tf with
+# templatefile(); the other files in backend/foundry/ are passed in base64-encoded.
+# cloud-init runs this once, on the first boot only.
+
+timezone: ${timezone}
+
+swap:
+  filename: /swapfile
+  size: 2G
+
+package_update: true
+package_upgrade: true
+packages:
+  - caddy
+  - rclone
+  - unzip
+  - jq
+  - fail2ban
+  - unattended-upgrades
+
+users:
+  - default
+  - name: foundry
+    system: true
+    shell: /usr/sbin/nologin
+    homedir: /opt/foundry
+
+# Files owned by the foundry user, and the Caddyfile (which the caddy package would otherwise
+# overwrite), are deferred until after packages are installed and users exist.
+write_files:
+  - path: /etc/systemd/system/foundry.service
+    encoding: b64
+    content: ${foundry_service_b64}
+  - path: /etc/systemd/system/foundry-backup.service
+    encoding: b64
+    content: ${backup_service_b64}
+  - path: /etc/systemd/system/foundry-backup.timer
+    encoding: b64
+    content: ${backup_timer_b64}
+  - path: /opt/foundry/bin/backup.sh
+    permissions: "0755"
+    encoding: b64
+    content: ${backup_script_b64}
+  - path: /opt/foundry/bin/install-foundry.sh
+    permissions: "0755"
+    encoding: b64
+    content: ${install_script_b64}
+  - path: /opt/foundry/bin/start-foundry.sh
+    permissions: "0755"
+    encoding: b64
+    content: ${start_script_b64}
+  - path: /etc/foundry/backup.env
+    permissions: "0600"
+    content: |
+      BACKUP_BUCKET=${backup_bucket}
+      RCLONE_CONFIG_BACKUP_TYPE=s3
+      RCLONE_CONFIG_BACKUP_PROVIDER=Scaleway
+      RCLONE_CONFIG_BACKUP_ACCESS_KEY_ID=${backup_access_key}
+      RCLONE_CONFIG_BACKUP_SECRET_ACCESS_KEY=${backup_secret_key}
+      RCLONE_CONFIG_BACKUP_REGION=${backup_region}
+      RCLONE_CONFIG_BACKUP_ENDPOINT=https://s3.${backup_region}.scw.cloud
+  - path: /etc/caddy/Caddyfile
+    defer: true
+    content: |
+      ${domain} {
+          encode gzip
+          reverse_proxy localhost:30000
+      }
+  - path: /opt/foundry/data/Config/options.json
+    defer: true
+    content: |
+      {
+        "port": 30000,
+        "hostname": "${domain}",
+        "proxyPort": 443,
+        "proxySSL": true,
+        "upnp": false
+      }
+
+runcmd:
+  # Foundry needs a current Node.js LTS; Ubuntu's own package is too old.
+  - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  - apt-get install -y nodejs
+  - mkdir -p /opt/foundry/app
+  - chown -R foundry:foundry /opt/foundry/app /opt/foundry/data
+  - systemctl daemon-reload
+  # foundry.service only starts once install-foundry.sh has filled /opt/foundry/app.
+  - systemctl enable foundry.service foundry-backup.timer
+  - systemctl start foundry-backup.timer
+  - systemctl enable --now fail2ban
+  - systemctl restart caddy

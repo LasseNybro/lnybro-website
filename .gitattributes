@@ -1,0 +1,3 @@
+# Files that end up on the Foundry server or in its cloud-init must keep LF line endings,
+# even in Windows checkouts with core.autocrlf enabled.
+backend/foundry/** text eol=lf
