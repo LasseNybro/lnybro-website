@@ -52,7 +52,7 @@ flowchart TB
     secrets{{"GitHub secrets<br/>SCALEWAY_ACCESS_KEY · SECRET_KEY<br/>PROJECT_ID · WEBSITE_BUCKET"}}
     secrets -.-> pr
     secrets -.-> deploy
-    powerkey{{"GitHub secrets<br/>FOUNDRY_POWER_SECRET_KEY<br/>FOUNDRY_BACKUP_SSH_KEY"}}
+    powerkey{{"Environment secrets (foundry-server-power)<br/>FOUNDRY_POWER_SECRET_KEY<br/>FOUNDRY_BACKUP_SSH_KEY"}}
     powerkey -.-> power
 ```
 

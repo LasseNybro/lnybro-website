@@ -60,7 +60,7 @@ Certificate issuance starts after the domain names are attached to Edge Services
 
 Before the first deployment, generate the backup SSH key pair and commit its public half as `backend/foundry/backup-trigger.pub`; the deploy fails without it. After deployment, add an `A` record for `foundry` at the registrar pointing at the `foundry_ipv4` output, then install Foundry. Both steps are described in [backend/foundry/README.md](backend/foundry/README.md).
 
-The **Foundry power** workflow (`foundry-power.yml`) starts or stops the server by hand; it is the only way the server is powered on. It uses two repository secrets that are created by hand and are never in the OpenTofu state, because only GitHub uses them:
+The **Foundry power** workflow (`foundry-power.yml`) starts or stops the server by hand; it is the only way the server is powered on. It runs in the GitHub environment `foundry-server-power` and uses two secrets of that environment (not repository secrets), created by hand, and are never in the OpenTofu state, because only GitHub uses them:
 
 | Secret | Value |
 |---|---|

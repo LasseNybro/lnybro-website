@@ -40,10 +40,12 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
    start `foundry-backup.service`. Generate the key pair yourself, so the private key is never in the OpenTofu
    state: commit the public key, save the private key as a GitHub secret, then delete the local copy.
 
+   From the repository root, in bash (Linux, macOS, Git Bash):
+
    ```sh
    ssh-keygen -t ed25519 -N "" -C foundry-backup-trigger -f foundry-backup-trigger
    cp foundry-backup-trigger.pub backend/foundry/backup-trigger.pub      # commit this file
-   gh secret set FOUNDRY_BACKUP_SSH_KEY < foundry-backup-trigger
+   gh secret set FOUNDRY_BACKUP_SSH_KEY --env foundry-server-power < foundry-backup-trigger
    rm foundry-backup-trigger foundry-backup-trigger.pub
    ```
 
@@ -56,7 +58,7 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
    and set an expiry date (for example a year) as a reminder to rotate it. Save the **secret key** as a GitHub secret:
 
    ```sh
-   gh secret set FOUNDRY_POWER_SECRET_KEY      # paste the secret key when asked
+   gh secret set FOUNDRY_POWER_SECRET_KEY --env foundry-server-power      # paste the secret key when asked
    ```
 
    The key is created by hand, not by OpenTofu, so it is never stored in the OpenTofu state.
@@ -91,12 +93,12 @@ Remember that the server may be powered off: start it with the **Foundry power**
   and `apt-get install -y nodejs`, restart Foundry, and update `cloud-init.yaml.tftpl` to match.
 - **Logs:** `journalctl -u foundry`, `journalctl -u foundry-backup`, `journalctl -u caddy`.
 - **Rotate the power API key** (before it expires): generate a new API key for the `foundry-github-power`
-  application in the console, save it with `gh secret set FOUNDRY_POWER_SECRET_KEY`, run the Foundry power
+  application in the console, save it with `gh secret set FOUNDRY_POWER_SECRET_KEY --env foundry-server-power`, run the Foundry power
   workflow once to check it works, then delete the old API key.
 - **Rotate the backup SSH key:** generate a new key pair as in step 3 and commit the new `backup-trigger.pub`.
   cloud-init does not run again on an existing server, so also replace the key on the server: as root, put
   the new line into `/home/backup-trigger/.ssh/authorized_keys` with the same `command="…",restrict` prefix as the
-  old line. Then save the new private key with `gh secret set FOUNDRY_BACKUP_SSH_KEY`.
+  old line. Then save the new private key with `gh secret set FOUNDRY_BACKUP_SSH_KEY --env foundry-server-power`.
 - **Manual backup:** `systemctl start foundry-backup.service` (leaves Foundry stopped), or
   `set -a; . /etc/foundry/backup.env; set +a; /opt/foundry/bin/backup.sh --restart`.
 - **Restore:** stop Foundry, then
