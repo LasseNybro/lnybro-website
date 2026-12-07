@@ -55,11 +55,6 @@ locals {
 
 # --- Project and access ---
 
-# The website project, read only to learn the organization ID the new project and IAM need.
-data "scaleway_account_project" "website" {
-  project_id = var.scaleway_project_id
-}
-
 resource "scaleway_account_project" "foundry" {
   name            = "foundry"
   description     = "Foundry VTT server at ${var.foundry_domain}"

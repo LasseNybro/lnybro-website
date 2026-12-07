@@ -42,7 +42,7 @@ The OpenTofu resources and what they reference. Arrows point from a resource to 
 
 ```mermaid
 flowchart TB
-    website_project["data.scaleway_account_project.website<br/>(organization ID)"]
+    website_project["data.scaleway_account_project.website<br/>(data.tf, organization ID)"]
 
     subgraph proj["scaleway_account_project.foundry (enable_foundry)"]
         direction TB
