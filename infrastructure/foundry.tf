@@ -1,6 +1,7 @@
 # Everything for the Foundry Virtual Tabletop server at var.foundry_domain: a DEV1-S instance that
-# runs Foundry behind Caddy (HTTPS), a bucket for nightly backups, and Serverless Jobs that power
-# the instance on and off on a schedule to save compute costs.
+# runs Foundry behind Caddy (HTTPS), a bucket for nightly backups, and a Serverless Job that powers
+# the instance off every night to save compute costs. It is powered on by hand with the
+# "Foundry power" GitHub workflow.
 #
 # The server code (cloud-init, systemd units, scripts) lives in backend/foundry/.
 #
@@ -31,7 +32,7 @@ variable "foundry_backup_bucket_name" {
 
 variable "foundry_ssh_allowed_cidrs" {
   type        = list(string)
-  description = "IP ranges allowed to reach SSH on the Foundry server. Login is key-only either way."
+  description = "IP ranges allowed to reach SSH on the Foundry server. Login is key-only either way. The Foundry power workflow backs up over SSH from GitHub-hosted runners, whose IPs change, so narrowing this breaks the backup before a manual power-off."
   default     = ["0.0.0.0/0"]
 }
 
@@ -44,12 +45,11 @@ variable "foundry_timezone" {
 locals {
   foundry_backend_dir = "${path.module}/../backend/foundry"
 
-  # Power schedule. Weekdays 16:00-24:00, weekends 06:00-24:00. The server stops Foundry and
-  # backs up at 23:50 (foundry-backup.timer), before the 00:00 power-off.
+  # Power schedule. The server is only powered on by hand (Foundry power workflow) and is powered
+  # off every night at 00:00. Foundry stops and backs up at 23:50 (foundry-backup.timer) first.
+  # Scheduled starts can be added here, e.g. start-weekdays = { action = "poweron", cron = "0 16 * * 1-5" }.
   foundry_power_schedule = {
-    start-weekdays = { action = "poweron", cron = "0 16 * * 1-5" }
-    start-weekends = { action = "poweron", cron = "0 6 * * 0,6" }
-    stop-nightly   = { action = "poweroff", cron = "0 0 * * *" }
+    stop-nightly = { action = "poweroff", cron = "0 0 * * *" }
   }
 }
 
@@ -101,7 +101,7 @@ resource "scaleway_iam_api_key" "foundry_backup" {
   }
 }
 
-# Key used by the scheduled jobs to power the server on and off.
+# Key used by the scheduled jobs to power the server on or off.
 resource "scaleway_iam_application" "foundry_scheduler" {
   name            = "foundry-scheduler"
   description     = "Powers the Foundry server on and off on a schedule"
@@ -170,6 +170,17 @@ resource "scaleway_iam_api_key" "foundry_github_power" {
   application_id     = scaleway_iam_application.foundry_github_power.id
   default_project_id = scaleway_account_project.foundry.id
   description        = "Foundry power GitHub workflow"
+
+  lifecycle {
+    enabled = var.enable_foundry
+  }
+}
+
+# SSH key the "Foundry power" workflow uses to back up the server before a manual power-off,
+# stored as the FOUNDRY_BACKUP_SSH_KEY secret. On the server it belongs to the backup-trigger user
+# and is locked to one forced command, starting foundry-backup.service (see cloud-init.yaml.tftpl).
+resource "tls_private_key" "foundry_backup_trigger" {
+  algorithm = "ED25519"
 
   lifecycle {
     enabled = var.enable_foundry
@@ -253,7 +264,7 @@ resource "scaleway_instance_security_group" "foundry" {
 }
 
 # The disk is block storage, not local storage: powering off a server with local storage copies
-# the whole disk away and back, which makes every scheduled start slow.
+# the whole disk away and back, which makes every start slow.
 resource "scaleway_instance_server" "foundry" {
   name              = "foundry"
   type              = "DEV1-S"
@@ -282,6 +293,7 @@ resource "scaleway_instance_server" "foundry" {
     backup_script_b64   = filebase64("${local.foundry_backend_dir}/backup.sh")
     install_script_b64  = filebase64("${local.foundry_backend_dir}/install-foundry.sh")
     start_script_b64    = filebase64("${local.foundry_backend_dir}/start-foundry.sh")
+    backup_trigger_key  = trimspace(tls_private_key.foundry_backup_trigger.public_key_openssh)
   })
 
   tags = ["foundry"]
@@ -289,7 +301,7 @@ resource "scaleway_instance_server" "foundry" {
   lifecycle {
     enabled = var.enable_foundry
 
-    # The power schedule starts and stops the server, so its state is not managed here.
+    # The power workflow and the nightly job start and stop the server, so its state is not managed here.
     # cloud-init only runs on the first boot, so changing it would not reach the running server;
     # it is ignored rather than risking a replacement that wipes the disk. To roll out changes in
     # backend/foundry/, copy them over SSH, or restore from backup onto a new server.
@@ -299,7 +311,7 @@ resource "scaleway_instance_server" "foundry" {
 
 # --- Power schedule ---
 
-# One job per schedule entry. for_each creates the three jobs; lifecycle.enabled cannot be
+# One job per schedule entry. for_each creates a job per entry; lifecycle.enabled cannot be
 # combined with for_each, so the enable switch is part of the for_each expression instead.
 resource "scaleway_job_definition" "foundry_power" {
   for_each = var.enable_foundry ? local.foundry_power_schedule : {}
@@ -337,6 +349,12 @@ output "foundry_ipv4" {
 output "foundry_url" {
   description = "Foundry VTT URL"
   value       = var.enable_foundry ? "https://${var.foundry_domain}" : null
+}
+
+output "foundry_backup_ssh_key" {
+  description = "Private SSH key that can only start a Foundry backup; store it as the FOUNDRY_BACKUP_SSH_KEY GitHub secret"
+  value       = try(tls_private_key.foundry_backup_trigger.private_key_openssh, null)
+  sensitive   = true
 }
 
 output "foundry_power_secret_key" {

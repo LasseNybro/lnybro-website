@@ -11,14 +11,15 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
 | `start-foundry.sh` | Finds Foundry's `main.js` and starts it with the data folder |
 | `install-foundry.sh` | Installs or updates Foundry from a licensed download link |
 | `backup.sh`, `foundry-backup.service`, `foundry-backup.timer` | Nightly backup to Object Storage at 23:50 |
-| `scheduler/power.sh` | Powers the server on/off; used by the scheduled jobs and the GitHub workflow |
+| `scheduler/power.sh` | Powers the server on/off; used by the nightly power-off job and the GitHub workflow |
 
 ## How it runs
 
-- **Schedule:** Serverless Jobs power the server on at 16:00 Mon–Fri and at 06:00 Sat–Sun, and off at
-  00:00 every day (Europe/Copenhagen). Powered off, only the IP address and disk are billed.
-- **Outside the schedule:** run the **Foundry power** workflow in GitHub Actions (Actions → Foundry power →
-  Run workflow → `poweron`). The server then runs until the next 00:00 power-off. It takes 1–2 minutes to boot.
+- **Starting:** the server is only powered on by hand. Run the **Foundry power** workflow in GitHub Actions
+  (Actions → Foundry power → Run workflow → `poweron`). It takes 1–2 minutes to boot.
+- **Stopping:** run the workflow with `poweroff` when you are done. It first backs up the server over SSH
+  (Foundry is stopped for this) and only powers it off if the backup succeeded. If you forget, a Serverless
+  Job powers it off at 00:00 every night (Europe/Copenhagen). Powered off, only the IP address and disk are billed.
 - **HTTPS:** Caddy serves `foundry.lnybro.dk` with an automatic Let's Encrypt certificate and forwards to Foundry.
 - **Backups:** at 23:50 Foundry is stopped and the data folder is synced to the `lnybro-foundry-backups` bucket:
   `current/` mirrors the data, and changed or deleted files are kept in `archive/<date>/` for 30 days.
@@ -48,7 +49,11 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
      -backend-config="skip_credentials_validation=true" -backend-config="skip_region_validation=true" \
      -backend-config="skip_s3_checksum=true" -backend-config="use_path_style=true"
    tofu output -raw foundry_power_secret_key | gh secret set FOUNDRY_POWER_SECRET_KEY
+   tofu output -raw foundry_backup_ssh_key | gh secret set FOUNDRY_BACKUP_SSH_KEY
    ```
+
+   `FOUNDRY_BACKUP_SSH_KEY` lets the workflow back up the server before a manual power-off. It logs in as
+   the `backup-trigger` user, and the only thing it can do is start `foundry-backup.service`.
 
    To revoke it, delete the `foundry-github-power` application's API key in the console. The next deploy
    creates a new one, which you then save again.
@@ -84,15 +89,17 @@ Remember that the server may be powered off: start it with the **Foundry power**
 - **Changing files in this folder:** cloud-init only runs on the first boot, and OpenTofu ignores changes to it
   so the server is never replaced by accident. Copy changed files to the server over SSH, or take a backup,
   replace the server (`tofu apply -replace=scaleway_instance_server.foundry`), reinstall Foundry and restore.
-- **Changing the schedule:** edit `foundry_power_schedule` in `infrastructure/foundry.tf`, and the backup time in
-  `foundry-backup.timer` if the power-off time changes.
+- **Changing the schedule:** edit `foundry_power_schedule` in `infrastructure/foundry.tf` (it has an example of a
+  scheduled start), and the backup time in `foundry-backup.timer` if the power-off time changes.
 
 ## Cost (estimate, excl. VAT)
 
+Compute is billed only while the server is on, at about €0.009/hour, so it depends on how much you use it.
+
 | Item | ~€/month |
 |---|---|
-| DEV1-S compute, ~330 h | ~2.95 |
+| DEV1-S compute: ~40 h (weekly sessions plus prep) / at most ~730 h | ~0.35 / at most ~6.55 |
 | Routed IPv4 | ~2.92 |
 | Block storage, 20 GB | ~1.50 |
-| Backups and scheduled jobs | < 0.20 |
-| **Total** | **~7.50** |
+| Backups and the nightly job | < 0.20 |
+| **Total** | **~5 with light use** |

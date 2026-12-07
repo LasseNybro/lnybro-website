@@ -25,6 +25,14 @@ users:
     system: true
     shell: /usr/sbin/nologin
     homedir: /opt/foundry
+  # Used by the Foundry power workflow to back up before a manual power-off. Its key can only run
+  # the forced command, and sudo only allows that one command.
+  - name: backup-trigger
+    shell: /bin/sh
+    lock_passwd: true
+    sudo: "ALL=(root) NOPASSWD: /usr/bin/systemctl start foundry-backup.service"
+    ssh_authorized_keys:
+      - 'command="sudo /usr/bin/systemctl start foundry-backup.service",restrict ${backup_trigger_key}'
 
 # Files owned by the foundry user, and the Caddyfile (which the caddy package would otherwise
 # overwrite), are deferred until after packages are installed and users exist.

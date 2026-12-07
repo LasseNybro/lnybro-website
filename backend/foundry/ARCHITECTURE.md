@@ -1,6 +1,6 @@
 # Architecture: Foundry VTT
 
-A Foundry Virtual Tabletop server at https://foundry.lnybro.dk, powered on and off on a schedule to save costs. The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundry.tf); the server setup (cloud-init, systemd units, scripts) is in this folder. Setup steps are in [README.md](README.md). The CI/CD pipeline that deploys it is in the root [ARCHITECTURE.md](../../ARCHITECTURE.md).
+A Foundry Virtual Tabletop server at https://foundry.lnybro.dk, started by hand and powered off every night to save costs. The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundry.tf); the server setup (cloud-init, systemd units, scripts) is in this folder. Setup steps are in [README.md](README.md). The CI/CD pipeline that deploys it is in the root [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
 ## Request path
 
@@ -33,7 +33,7 @@ flowchart LR
 ```
 
 - The `A` record is added by hand at the registrar, pointing at the `foundry_ipv4` output.
-- Foundry only answers while the server is powered on: 16:00–24:00 Mon–Fri and 06:00–24:00 Sat–Sun, or after a manual start.
+- Foundry only answers while the server is powered on: from a manual start with `foundry-power.yml` until a manual power-off or the nightly 00:00 power-off.
 - Port 30000 is not open in the security group; only Caddy reaches Foundry.
 
 ## Resources in `foundry.tf`
@@ -78,15 +78,16 @@ flowchart TB
         end
 
         subgraph jobs["Serverless Jobs (nl-ams, Europe/Copenhagen)"]
-            j1["…_job_definition.foundry_power[start-weekdays]<br/>poweron · 0 16 * * 1-5"]
-            j2["…_job_definition.foundry_power[start-weekends]<br/>poweron · 0 6 * * 0,6"]
             j3["…_job_definition.foundry_power[stop-nightly]<br/>poweroff · 0 0 * * *"]
         end
 
         server -->|"backup key in cloud-init"| key_b
-        j1 & j2 & j3 -->|"SERVER_ID"| server
-        j1 & j2 & j3 -->|"SCW_SECRET_KEY"| key_s
+        j3 -->|"SERVER_ID"| server
+        j3 -->|"SCW_SECRET_KEY"| key_s
     end
+
+    sshkey["tls_private_key.foundry_backup_trigger<br/>ED25519 · → output foundry_backup_ssh_key"]
+    server -->|"public key for backup-trigger user"| sshkey
 
     proj --> website_project
     app_b --> website_project
@@ -94,9 +95,11 @@ flowchart TB
     app_g --> website_project
 ```
 
-- The server ignores changes to `state`, `image` and `cloud_init`, so the schedule can power it on and off, and an edit in this folder never replaces the server and wipes its disk. cloud-init only runs on the first boot.
+- `foundry_power_schedule` holds only the nightly power-off; scheduled starts can be added there as more entries.
+- The server ignores changes to `state`, `image` and `cloud_init`, so the workflow and the nightly job can power it on and off, and an edit in this folder never replaces the server and wipes its disk. cloud-init only runs on the first boot.
 - The backup, scheduler and GitHub power keys can only reach the `foundry` project, not the website or the `lnybro-tfstates` bucket.
-- The `foundry_power_secret_key` output is copied by hand into the `FOUNDRY_POWER_SECRET_KEY` GitHub secret.
+- The `foundry_power_secret_key` and `foundry_backup_ssh_key` outputs are copied by hand into the `FOUNDRY_POWER_SECRET_KEY` and `FOUNDRY_BACKUP_SSH_KEY` GitHub secrets.
+- The backup SSH key's private half is kept in the OpenTofu state, like the API keys' secrets.
 - The deploy API key must be allowed to create projects and IAM applications, policies and API keys.
 - Foundry itself is installed by hand with `install-foundry.sh` and a licensed, time-limited download link.
 
@@ -106,16 +109,20 @@ What happens on the server over a day, and where the backup goes.
 
 ```mermaid
 flowchart LR
-    subgraph jobs["Serverless Jobs (scheduler/power.sh)"]
-        on["poweron<br/>16:00 Mon–Fri · 06:00 Sat–Sun"]
+    subgraph jobs["Serverless Job (scheduler/power.sh)"]
         off["poweroff<br/>00:00 daily"]
     end
 
-    manual["foundry-power.yml<br/>workflow_dispatch: poweron / poweroff"]
+    subgraph manual["foundry-power.yml (workflow_dispatch)"]
+        mon["poweron"]
+        moff["poweroff:<br/>a. ssh backup-trigger@foundry_ipv4<br/>b. power off if the backup succeeded"]
+    end
 
     subgraph server["scaleway_instance_server.foundry"]
         boot["boot → foundry.service + Caddy start"]
-        timer["foundry-backup.timer 23:50<br/>backup.sh: stop Foundry, rclone sync"]
+        timer["foundry-backup.timer 23:50"]
+        backup["foundry-backup.service<br/>backup.sh: stop Foundry, rclone sync"]
+        timer --> backup
     end
 
     subgraph bucket["lnybro-foundry-backups"]
@@ -123,13 +130,16 @@ flowchart LR
         archive["archive/&lt;date&gt;/<br/>changed + deleted files, 30 days"]
     end
 
-    on -->|"1. power on"| boot
-    manual -.->|"any time"| boot
-    timer -->|"2. sync"| current
-    timer -->|"2. --backup-dir"| archive
+    mon -->|"1. power on"| boot
+    backup -->|"2. sync"| current
+    backup -->|"2. --backup-dir"| archive
     off -->|"3. power off, compute billing stops"| server
+    moff -.->|"a. forced command:<br/>systemctl start foundry-backup.service"| backup
+    moff -.->|"b. power off"| server
 ```
 
-- Each job checks the server's state first and does nothing if the server is already on (or off).
-- `foundry-power.yml` runs `scheduler/power.sh` with the `FOUNDRY_POWER_SECRET_KEY` secret; a manual start lasts until the next 00:00 power-off.
+- The server is only powered on by hand. Steps 2 and 3 happen every night if it is still on; a manual `poweroff` (a, b) can end the day earlier.
+- `power.sh` checks the server's state first and does nothing if the server is already on (or off).
+- `foundry-power.yml` runs `scheduler/power.sh` with the `FOUNDRY_POWER_SECRET_KEY` secret.
+- A manual `poweroff` first backs up over SSH with `FOUNDRY_BACKUP_SSH_KEY`. That key can only run the forced command, and sudo only allows that command. If the backup fails, the server stays on and the run fails.
 - Foundry closes at 23:50 for the backup, ten minutes before the power-off.
