@@ -11,6 +11,7 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
 | `start-foundry.sh` | Finds Foundry's `main.js` and starts it with the data folder |
 | `install-foundry.sh` | Installs or updates Foundry from a licensed download link |
 | `backup.sh`, `foundry-backup.service`, `foundry-backup.timer` | Nightly backup to Object Storage at 23:50 |
+| `backup-trigger.pub` | Public half of the workflow's backup SSH key (you generate and commit it, see step 3) |
 | `scheduler/power.sh` | Powers the server on/off; used by the nightly power-off job and the GitHub workflow |
 
 ## How it runs
@@ -32,34 +33,36 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
 1. **Deploy prerequisites.** The API key in the `SCALEWAY_ACCESS_KEY`/`SCALEWAY_SECRET_KEY` secrets must be
    allowed to create projects and IAM applications, policies and API keys at the organization level
    (for example the `ProjectManager` and `IAMManager` permission sets), in addition to what the website needs.
-2. **SSH key.** Add your public SSH key under IAM → SSH keys in the Scaleway console. New servers get it
+2. **Your SSH key.** Add your public SSH key under IAM → SSH keys in the Scaleway console. New servers get it
    automatically; there is no password login.
-3. **Deploy.** Merge to `main`. The deploy workflow creates the project, server, bucket and jobs.
-   Note the `foundry_ipv4` output in the workflow log (or the server's IP in the console).
-4. **Key for the Foundry power workflow.** The deploy creates a key that can only manage instances in the
-   `foundry` project and never expires. Read it from the OpenTofu state (it is not printed in the deploy log)
-   and save it as the repository secret `FOUNDRY_POWER_SECRET_KEY`:
+3. **Backup SSH key, before the first deploy.** The Foundry power workflow uses its own SSH key to back up the
+   server before a manual power-off. It logs in as the `backup-trigger` user, and the only thing it can do is
+   start `foundry-backup.service`. Generate the key pair yourself, so the private key is never in the OpenTofu
+   state: commit the public key, save the private key as a GitHub secret, then delete the local copy.
 
    ```sh
-   cd infrastructure
-   tofu init -reconfigure \
-     -backend-config="endpoint=https://s3.nl-ams.scw.cloud" -backend-config="region=nl-ams" \
-     -backend-config="bucket=lnybro-tfstates" -backend-config="key=lnybro-website/tofu.tfstate" \
-     -backend-config="access_key=<SCALEWAY_ACCESS_KEY>" -backend-config="secret_key=<SCALEWAY_SECRET_KEY>" \
-     -backend-config="skip_credentials_validation=true" -backend-config="skip_region_validation=true" \
-     -backend-config="skip_s3_checksum=true" -backend-config="use_path_style=true"
-   tofu output -raw foundry_power_secret_key | gh secret set FOUNDRY_POWER_SECRET_KEY
-   tofu output -raw foundry_backup_ssh_key | gh secret set FOUNDRY_BACKUP_SSH_KEY
+   ssh-keygen -t ed25519 -N "" -C foundry-backup-trigger -f foundry-backup-trigger
+   cp foundry-backup-trigger.pub backend/foundry/backup-trigger.pub      # commit this file
+   gh secret set FOUNDRY_BACKUP_SSH_KEY < foundry-backup-trigger
+   rm foundry-backup-trigger foundry-backup-trigger.pub
    ```
 
-   `FOUNDRY_BACKUP_SSH_KEY` lets the workflow back up the server before a manual power-off. It logs in as
-   the `backup-trigger` user, and the only thing it can do is start `foundry-backup.service`.
+   The deploy stops with an error if `backend/foundry/backup-trigger.pub` is missing.
+4. **Deploy.** Merge to `main`. The deploy workflow creates the project, server, bucket, nightly job and the
+   `foundry-github-power` IAM application. Note the `foundry_ipv4` output in the workflow log (or the
+   server's IP in the console).
+5. **API key for the Foundry power workflow.** In the Scaleway console, go to IAM → Applications →
+   `foundry-github-power` → API keys → Generate API key. Choose the `foundry` project as the default project
+   and set an expiry date (for example a year) as a reminder to rotate it. Save the **secret key** as a GitHub secret:
 
-   To revoke it, delete the `foundry-github-power` application's API key in the console. The next deploy
-   creates a new one, which you then save again.
-5. **DNS.** At the `lnybro.dk` registrar, add an `A` record: `foundry` → the `foundry_ipv4` address.
+   ```sh
+   gh secret set FOUNDRY_POWER_SECRET_KEY      # paste the secret key when asked
+   ```
+
+   The key is created by hand, not by OpenTofu, so it is never stored in the OpenTofu state.
+6. **DNS.** At the `lnybro.dk` registrar, add an `A` record: `foundry` → the `foundry_ipv4` address.
    Caddy keeps retrying the certificate until the record resolves.
-6. **Install Foundry.** First-boot setup takes a few minutes. Then:
+7. **Install Foundry.** First-boot setup takes a few minutes. Then:
 
    ```sh
    ssh root@<foundry_ipv4>
@@ -70,7 +73,7 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
    Get the URL from foundryvtt.com → your profile → **Purchased Licenses**: choose the **Node.js** build and
    copy the **Timed URL** (it expires after a few minutes). Pick **Foundry v14 or newer**: the server runs
    Node.js 24, which v13 and older do not support.
-7. **License and admin password.** Open https://foundry.lnybro.dk, enter the license key, and set an
+8. **License and admin password.** Open https://foundry.lnybro.dk, enter the license key, and set an
    administrator password in the Configuration tab **straight away**: until then anyone who finds the URL
    can open the setup screen.
 
@@ -87,6 +90,13 @@ Remember that the server may be powered off: start it with the **Foundry power**
   Foundry supports it, then on the server run `curl -fsSL https://deb.nodesource.com/setup_<version>.x | bash -`
   and `apt-get install -y nodejs`, restart Foundry, and update `cloud-init.yaml.tftpl` to match.
 - **Logs:** `journalctl -u foundry`, `journalctl -u foundry-backup`, `journalctl -u caddy`.
+- **Rotate the power API key** (before it expires): generate a new API key for the `foundry-github-power`
+  application in the console, save it with `gh secret set FOUNDRY_POWER_SECRET_KEY`, run the Foundry power
+  workflow once to check it works, then delete the old API key.
+- **Rotate the backup SSH key:** generate a new key pair as in step 3 and commit the new `backup-trigger.pub`.
+  cloud-init does not run again on an existing server, so also replace the key on the server: as root, put
+  the new line into `/home/backup-trigger/.ssh/authorized_keys` with the same `command="…",restrict` prefix as the
+  old line. Then save the new private key with `gh secret set FOUNDRY_BACKUP_SSH_KEY`.
 - **Manual backup:** `systemctl start foundry-backup.service` (leaves Foundry stopped), or
   `set -a; . /etc/foundry/backup.env; set +a; /opt/foundry/bin/backup.sh --restart`.
 - **Restore:** stop Foundry, then

@@ -58,6 +58,6 @@ flowchart TB
 
 - The `lnybro-tfstates` bucket is a prerequisite created outside OpenTofu. `main.tf` only declares the empty `s3` backend and the Scaleway provider; the workflows pass the bucket, key and S3 endpoint to `tofu init`.
 - The pull request and deploy workflows run only when `infrastructure/**/*.tf`, the lock file, `frontend/**`, `backend/foundry/**` or the workflow file itself changes.
-- `foundry-power.yml` runs only by hand and uses only `FOUNDRY_POWER_SECRET_KEY`, a non-expiring key limited to the `foundry` project, and `FOUNDRY_BACKUP_SSH_KEY`, an SSH key that can only start a backup on the server (see [backend/foundry/README.md](backend/foundry/README.md)). It does not use the deploy key.
+- `foundry-power.yml` runs only by hand and uses only `FOUNDRY_POWER_SECRET_KEY`, an API key limited to the `foundry` project, and `FOUNDRY_BACKUP_SSH_KEY`, an SSH key that can only start a backup on the server. Both are created by hand and are not in the OpenTofu state (see [backend/foundry/README.md](backend/foundry/README.md)). It does not use the deploy key.
 - Deploys share the concurrency group `opentofu-production`, so two applies never run at once.
 - The pull request plan never changes infrastructure. Its result is posted as a single PR comment that later runs update, with the plan in a collapsible section when it fits GitHub's 65,536-character comment limit. The job needs `pull-requests: write` for this.
