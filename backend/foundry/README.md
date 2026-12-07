@@ -23,8 +23,8 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
 - **Backups:** at 23:50 Foundry is stopped and the data folder is synced to the `lnybro-foundry-backups` bucket:
   `current/` mirrors the data, and changed or deleted files are kept in `archive/<date>/` for 30 days.
   **Foundry closes at 23:50**, so games should wrap up before then.
-- **Isolation:** everything is in its own Scaleway project, `foundry`. The server's backup key and the
-  scheduler's key only have access to that project.
+- **Isolation:** everything is in its own Scaleway project, `foundry`. The server's backup key, the
+  scheduler's key and the Foundry power workflow's key only have access to that project.
 
 ## First-time setup
 
@@ -35,9 +35,26 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
    automatically; there is no password login.
 3. **Deploy.** Merge to `main`. The deploy workflow creates the project, server, bucket and jobs.
    Note the `foundry_ipv4` output in the workflow log (or the server's IP in the console).
-4. **DNS.** At the `lnybro.dk` registrar, add an `A` record: `foundry` → the `foundry_ipv4` address.
+4. **Key for the Foundry power workflow.** The deploy creates a key that can only manage instances in the
+   `foundry` project and never expires. Read it from the OpenTofu state (it is not printed in the deploy log)
+   and save it as the repository secret `FOUNDRY_POWER_SECRET_KEY`:
+
+   ```sh
+   cd infrastructure
+   tofu init -reconfigure \
+     -backend-config="endpoint=https://s3.nl-ams.scw.cloud" -backend-config="region=nl-ams" \
+     -backend-config="bucket=lnybro-tfstates" -backend-config="key=lnybro-website/tofu.tfstate" \
+     -backend-config="access_key=<SCALEWAY_ACCESS_KEY>" -backend-config="secret_key=<SCALEWAY_SECRET_KEY>" \
+     -backend-config="skip_credentials_validation=true" -backend-config="skip_region_validation=true" \
+     -backend-config="skip_s3_checksum=true" -backend-config="use_path_style=true"
+   tofu output -raw foundry_power_secret_key | gh secret set FOUNDRY_POWER_SECRET_KEY
+   ```
+
+   To revoke it, delete the `foundry-github-power` application's API key in the console. The next deploy
+   creates a new one, which you then save again.
+5. **DNS.** At the `lnybro.dk` registrar, add an `A` record: `foundry` → the `foundry_ipv4` address.
    Caddy keeps retrying the certificate until the record resolves.
-5. **Install Foundry.** First-boot setup takes a few minutes. Then:
+6. **Install Foundry.** First-boot setup takes a few minutes. Then:
 
    ```sh
    ssh root@<foundry_ipv4>
@@ -47,7 +64,7 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
 
    Get the URL from foundryvtt.com → your profile → **Purchased Licenses**: choose the **Node.js** build and
    copy the **Timed URL** (it expires after a few minutes).
-6. **License and admin password.** Open https://foundry.lnybro.dk, enter the license key, and set an
+7. **License and admin password.** Open https://foundry.lnybro.dk, enter the license key, and set an
    administrator password in the Configuration tab **straight away**: until then anyone who finds the URL
    can open the setup screen.
 

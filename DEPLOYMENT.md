@@ -59,4 +59,4 @@ Certificate issuance starts after the domain names are attached to Edge Services
 
 After deployment, add an `A` record for `foundry` at the registrar pointing at the `foundry_ipv4` output, then install Foundry as described in [backend/foundry/README.md](backend/foundry/README.md).
 
-The **Foundry power** workflow (`foundry-power.yml`) starts or stops the server by hand. It uses the `SCALEWAY_SECRET_KEY` secret.
+The **Foundry power** workflow (`foundry-power.yml`) starts or stops the server by hand. It uses its own repository secret, `FOUNDRY_POWER_SECRET_KEY`: a non-expiring key that can only manage instances in the `foundry` project. Save it once from the `foundry_power_secret_key` output, as described in [backend/foundry/README.md](backend/foundry/README.md).

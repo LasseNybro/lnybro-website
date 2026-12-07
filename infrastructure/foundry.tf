@@ -142,6 +142,45 @@ resource "scaleway_iam_api_key" "foundry_scheduler" {
   }
 }
 
+# Key used by the "Foundry power" GitHub workflow, stored as the FOUNDRY_POWER_SECRET_KEY secret.
+# Separate from the scheduler key so it can be revoked on its own, and so the workflow does not
+# depend on the short-lived deploy key. InstancesFullAccess is the narrowest permission set that
+# can power servers on and off; it is limited to the Foundry project, which only holds this server.
+resource "scaleway_iam_application" "foundry_github_power" {
+  name            = "foundry-github-power"
+  description     = "Starts and stops the Foundry server from the Foundry power GitHub workflow"
+  organization_id = data.scaleway_account_project.website.organization_id
+
+  lifecycle {
+    enabled = var.enable_foundry
+  }
+}
+
+resource "scaleway_iam_policy" "foundry_github_power" {
+  name            = "foundry-github-power"
+  organization_id = data.scaleway_account_project.website.organization_id
+  application_id  = scaleway_iam_application.foundry_github_power.id
+
+  rule {
+    project_ids          = [scaleway_account_project.foundry.id]
+    permission_set_names = ["InstancesFullAccess"]
+  }
+
+  lifecycle {
+    enabled = var.enable_foundry
+  }
+}
+
+resource "scaleway_iam_api_key" "foundry_github_power" {
+  application_id     = scaleway_iam_application.foundry_github_power.id
+  default_project_id = scaleway_account_project.foundry.id
+  description        = "Foundry power GitHub workflow"
+
+  lifecycle {
+    enabled = var.enable_foundry
+  }
+}
+
 # --- Backups ---
 
 # backup.sh mirrors the Foundry data folder to current/ and moves changed or deleted files to
@@ -303,6 +342,12 @@ output "foundry_ipv4" {
 output "foundry_url" {
   description = "Foundry VTT URL"
   value       = var.enable_foundry ? "https://${var.foundry_domain}" : null
+}
+
+output "foundry_power_secret_key" {
+  description = "Secret key for the Foundry power workflow; store it as the FOUNDRY_POWER_SECRET_KEY GitHub secret"
+  value       = try(scaleway_iam_api_key.foundry_github_power.secret_key, null)
+  sensitive   = true
 }
 
 output "foundry_project_id" {

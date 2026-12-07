@@ -54,10 +54,15 @@ flowchart TB
             app_s["…_iam_application.foundry_scheduler"]
             pol_s["…_iam_policy.foundry_scheduler<br/>InstancesFullAccess in foundry project"]
             key_s["…_iam_api_key.foundry_scheduler"]
+            app_g["…_iam_application.foundry_github_power"]
+            pol_g["…_iam_policy.foundry_github_power<br/>InstancesFullAccess in foundry project"]
+            key_g["…_iam_api_key.foundry_github_power<br/>→ output foundry_power_secret_key"]
             pol_b --> app_b
             key_b --> app_b
             pol_s --> app_s
             key_s --> app_s
+            pol_g --> app_g
+            key_g --> app_g
         end
 
         subgraph instances["Instances (nl-ams-1)"]
@@ -86,10 +91,12 @@ flowchart TB
     proj --> website_project
     app_b --> website_project
     app_s --> website_project
+    app_g --> website_project
 ```
 
 - The server ignores changes to `state`, `image` and `cloud_init`, so the schedule can power it on and off, and an edit in this folder never replaces the server and wipes its disk. cloud-init only runs on the first boot.
-- The backup and scheduler keys can only reach the `foundry` project, not the website or the `lnybro-tfstates` bucket.
+- The backup, scheduler and GitHub power keys can only reach the `foundry` project, not the website or the `lnybro-tfstates` bucket.
+- The `foundry_power_secret_key` output is copied by hand into the `FOUNDRY_POWER_SECRET_KEY` GitHub secret.
 - The deploy API key must be allowed to create projects and IAM applications, policies and API keys.
 - Foundry itself is installed by hand with `install-foundry.sh` and a licensed, time-limited download link.
 
@@ -124,5 +131,5 @@ flowchart LR
 ```
 
 - Each job checks the server's state first and does nothing if the server is already on (or off).
-- `foundry-power.yml` runs `scheduler/power.sh` with the `SCALEWAY_SECRET_KEY` secret; a manual start lasts until the next 00:00 power-off.
+- `foundry-power.yml` runs `scheduler/power.sh` with the `FOUNDRY_POWER_SECRET_KEY` secret; a manual start lasts until the next 00:00 power-off.
 - Foundry closes at 23:50 for the backup, ten minutes before the power-off.

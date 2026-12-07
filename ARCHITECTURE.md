@@ -52,11 +52,12 @@ flowchart TB
     secrets{{"GitHub secrets<br/>SCALEWAY_ACCESS_KEY · SECRET_KEY<br/>PROJECT_ID · WEBSITE_BUCKET"}}
     secrets -.-> pr
     secrets -.-> deploy
-    secrets -.-> power
+    powerkey{{"GitHub secret<br/>FOUNDRY_POWER_SECRET_KEY"}}
+    powerkey -.-> power
 ```
 
 - The `lnybro-tfstates` bucket is a prerequisite created outside OpenTofu. `main.tf` only declares the empty `s3` backend and the Scaleway provider; the workflows pass the bucket, key and S3 endpoint to `tofu init`.
 - The pull request and deploy workflows run only when `infrastructure/**/*.tf`, the lock file, `frontend/**`, `backend/foundry/**` or the workflow file itself changes.
-- `foundry-power.yml` runs only by hand and uses only `SCALEWAY_SECRET_KEY`.
+- `foundry-power.yml` runs only by hand and uses only `FOUNDRY_POWER_SECRET_KEY`, a non-expiring key limited to the `foundry` project (see [backend/foundry/README.md](backend/foundry/README.md)). It does not use the deploy key.
 - Deploys share the concurrency group `opentofu-production`, so two applies never run at once.
 - The pull request plan never changes infrastructure.

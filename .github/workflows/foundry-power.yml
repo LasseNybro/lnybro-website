@@ -23,10 +23,18 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      SCW_SECRET_KEY: ${{ secrets.SCALEWAY_SECRET_KEY }}
+      # Key limited to the Foundry project; created by infrastructure/foundry.tf.
+      SCW_SECRET_KEY: ${{ secrets.FOUNDRY_POWER_SECRET_KEY }}
       SCW_ZONE: ${{ vars.SCALEWAY_ZONE || 'nl-ams-1' }}
 
     steps:
+      - name: Check the key is set
+        run: |
+          if [[ -z "$SCW_SECRET_KEY" ]]; then
+            echo "GitHub secret FOUNDRY_POWER_SECRET_KEY is missing. See backend/foundry/README.md."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v7
 
