@@ -42,6 +42,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: plan
 
+    permissions:
+      contents: read
+      pull-requests: write
+
     env:
       TF_VAR_scaleway_access_key: ${{ secrets.SCALEWAY_ACCESS_KEY }}
       TF_VAR_scaleway_secret_key: ${{ secrets.SCALEWAY_SECRET_KEY }}
@@ -83,6 +87,89 @@ jobs:
         working-directory: infrastructure
         run: tofu validate
 
+      # The plan output is saved for the PR comment. A failed plan is reported in the comment,
+      # and the job fails afterwards in "Fail if the plan failed".
       - name: Create plan
+        id: plan
+        continue-on-error: true
         working-directory: infrastructure
-        run: tofu plan -input=false
+        run: |
+          set -o pipefail
+          tofu plan -input=false -no-color -out=tfplan 2>&1 | tee plan.log
+
+      - name: Comment plan on pull request
+        if: always() && steps.plan.outcome != 'skipped'
+        working-directory: infrastructure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PLAN_OUTCOME: ${{ steps.plan.outcome }}
+          # GitHub only masks secrets in logs, not in comments, so they are replaced below.
+          MASK_1: ${{ secrets.SCALEWAY_ACCESS_KEY }}
+          MASK_2: ${{ secrets.SCALEWAY_SECRET_KEY }}
+          MASK_3: ${{ secrets.SCALEWAY_PROJECT_ID }}
+          MASK_4: ${{ secrets.SCALEWAY_WEBSITE_BUCKET }}
+        run: |
+          marker="<!-- opentofu-plan -->"
+          # GitHub's comment limit is 65,536 characters; leave room for the text around the plan.
+          max_plan_chars=60000
+
+          # Successful plan: show only the changes. Failed plan: show the full output with the errors.
+          if [[ "$PLAN_OUTCOME" == "success" ]]; then
+            plan=$(tofu show -no-color tfplan)
+            summary=$(grep -m 1 -E '^(Plan: |No changes\.|Changes to Outputs:)' <<< "$plan" || true)
+            title="✅ OpenTofu plan succeeded"
+          else
+            plan=$(cat plan.log 2>/dev/null || echo "No plan output.")
+            summary="The plan failed. See the errors below."
+            title="❌ OpenTofu plan failed"
+          fi
+
+          for secret in "$MASK_1" "$MASK_2" "$MASK_3" "$MASK_4"; do
+            if [[ -n "$secret" ]]; then
+              plan=${plan//"$secret"/***}
+            fi
+          done
+
+          {
+            echo "$marker"
+            echo "### $title"
+            echo
+            echo "**${summary:-See the plan below.}**"
+            echo
+            if (( ${#plan} <= max_plan_chars )); then
+              echo "<details><summary>Show plan</summary>"
+              echo
+              echo '~~~~text'
+              echo "$plan"
+              echo '~~~~'
+              echo
+              echo "</details>"
+            else
+              echo "The plan is too long for a comment (${#plan} characters). See the [workflow run]($RUN_URL)."
+            fi
+            echo
+            echo "<sub>Commit ${HEAD_SHA:0:7} · [workflow run]($RUN_URL)</sub>"
+          } > comment.md
+
+          # Update the earlier plan comment if there is one, so the PR keeps a single, current comment.
+          comment_id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" \
+            | head -n 1)
+
+          if [[ -n "$comment_id" ]]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -F body=@comment.md > /dev/null
+            echo "Updated plan comment $comment_id."
+          else
+            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -F body=@comment.md > /dev/null
+            echo "Posted plan comment."
+          fi
+
+      - name: Fail if the plan failed
+        if: steps.plan.outcome == 'failure'
+        run: |
+          echo "tofu plan failed; see the Create plan step."
+          exit 1

@@ -18,7 +18,7 @@ flowchart TB
     subgraph pr["Pull request checks (pull-request.yml)"]
         direction TB
         t["Test frontend<br/>npm test"]
-        p["Plan infrastructure<br/>tofu fmt · validate · plan"]
+        p["Plan infrastructure<br/>tofu fmt · validate · plan<br/>→ plan comment on the PR"]
     end
 
     subgraph deploy["Deploy on push to main (deploy.yml, environment: production)"]
@@ -50,4 +50,4 @@ flowchart TB
 - The `lnybro-tfstates` bucket is a prerequisite created outside OpenTofu. `main.tf` only declares the empty `s3` backend and the Scaleway provider; the workflows pass the bucket, key and S3 endpoint to `tofu init`.
 - Both workflows run only when `infrastructure/**/*.tf`, the lock file, `frontend/**` or the workflow file itself changes.
 - Deploys share the concurrency group `opentofu-production`, so two applies never run at once.
-- The pull request plan never changes infrastructure.
+- The pull request plan never changes infrastructure. Its result is posted as a single PR comment that later runs update, with the plan in a collapsible section when it fits GitHub's 65,536-character comment limit. The job needs `pull-requests: write` for this.
