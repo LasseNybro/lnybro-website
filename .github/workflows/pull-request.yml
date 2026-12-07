@@ -50,9 +50,6 @@ jobs:
       TF_VAR_scaleway_zone: ${{ vars.SCALEWAY_ZONE || 'nl-ams-1' }}
       TF_VAR_website_bucket_name: ${{ secrets.SCALEWAY_WEBSITE_BUCKET }}
       TF_VAR_website_domain: ${{ vars.WEBSITE_DOMAIN || 'lnybro.dk' }}
-      TF_LOG: DEBUG
-      TF_LOG_PROVIDER: DEBUG
-      SCW_DEBUG: "1"
 
     steps:
       - name: Checkout
