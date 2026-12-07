@@ -38,6 +38,7 @@ Create a GitHub environment named `production` if you want manual deployment app
 
 - Pull requests changing `infrastructure/` or `backend/foundry/` run formatting, validation, and `tofu plan`.
 - Pull request plans do not apply infrastructure changes.
+- The plan result is posted as a comment on the pull request, with the plan in a collapsible section. Later runs update the same comment. A plan longer than GitHub's comment limit is left out, with a link to the workflow run instead. Secret values are replaced with `***` in the comment.
 - Pushes to `main` first apply the Scaleway infrastructure.
 - If `frontend/package.json` exists, the workflow installs dependencies, builds the React app, and syncs `frontend/dist` or `frontend/build` to the Scaleway website bucket.
 - Scaleway credentials are read only from GitHub secrets and are masked by GitHub Actions.

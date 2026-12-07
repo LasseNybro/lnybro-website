@@ -17,7 +17,7 @@ flowchart TB
     subgraph pr["Pull request checks (pull-request.yml)"]
         direction TB
         t["Test frontend<br/>npm test"]
-        p["Plan infrastructure<br/>tofu fmt · validate · plan"]
+        p["Plan infrastructure<br/>tofu fmt · validate · plan<br/>→ plan comment on the PR"]
     end
 
     subgraph deploy["Deploy on push to main (deploy.yml, environment: production)"]
@@ -60,4 +60,4 @@ flowchart TB
 - The pull request and deploy workflows run only when `infrastructure/**/*.tf`, the lock file, `frontend/**`, `backend/foundry/**` or the workflow file itself changes.
 - `foundry-power.yml` runs only by hand and uses only `FOUNDRY_POWER_SECRET_KEY`, a non-expiring key limited to the `foundry` project (see [backend/foundry/README.md](backend/foundry/README.md)). It does not use the deploy key.
 - Deploys share the concurrency group `opentofu-production`, so two applies never run at once.
-- The pull request plan never changes infrastructure.
+- The pull request plan never changes infrastructure. Its result is posted as a single PR comment that later runs update, with the plan in a collapsible section when it fits GitHub's 65,536-character comment limit. The job needs `pull-requests: write` for this.
