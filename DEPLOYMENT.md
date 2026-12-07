@@ -6,6 +6,8 @@
 - `frontend/`: React application
 - `backend/`: Reserved for future backend code
 
+Architecture diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) (CI/CD and state) and [frontend/ARCHITECTURE.md](frontend/ARCHITECTURE.md) (website infrastructure).
+
 ## GitHub configuration
 
 OpenTofu state is stored in the Scaleway Object Storage bucket `lnybro-tfstates`:
@@ -45,6 +47,8 @@ Create a GitHub environment named `production` if you want manual deployment app
 
 OpenTofu creates a Scaleway Edge Services pipeline for the website bucket and requests a managed Scaleway TLS certificate.
 
-DNS is managed externally at the `lnybro.dk` registrar/provider. After deployment, configure the provider with an `ALIAS` or `ANAME` record for the apex domain and a `CNAME` for `www` using the Edge Services target hostname shown in the Scaleway Console.
+DNS is managed by hand at the `lnybro.dk` registrar, not by OpenTofu. After deployment, add a `CNAME` record for `www` pointing at the `edge_services_default_fqdn` output (also shown in the Scaleway Console).
+
+The bare domain `lnybro.dk` is not used: the registrar has no `ALIAS`/`ANAME` record type or redirect feature, and refuses a `CNAME` on `@`. The site is served only at `https://www.lnybro.dk`.
 
 Certificate issuance starts after the domain names are attached to Edge Services and the DNS records point to the pipeline.
