@@ -36,6 +36,9 @@ jobs:
       TF_VAR_scaleway_zone: ${{ vars.SCALEWAY_ZONE || 'nl-ams-1' }}
       TF_VAR_website_bucket_name: ${{ secrets.SCALEWAY_WEBSITE_BUCKET }}
       TF_VAR_website_domain: ${{ vars.WEBSITE_DOMAIN || 'lnybro.dk' }}
+      TF_VAR_foundry_backup_access_key: ${{ secrets.FOUNDRY_BACKUP_ACCESS_KEY }}
+      TF_VAR_foundry_backup_secret_key: ${{ secrets.FOUNDRY_BACKUP_SECRET_KEY }}
+      TF_VAR_foundry_scheduler_secret_key: ${{ secrets.FOUNDRY_SCHEDULER_SECRET_KEY }}
 
     steps:
       - name: Checkout

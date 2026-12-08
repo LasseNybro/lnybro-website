@@ -28,12 +28,15 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
 - **Project:** everything is in the website's Scaleway project. The server's backup key, the scheduler's
   key and the Foundry power workflow's key only have access to that project. The scheduler and power keys
   can only manage instances; the backup key can reach every bucket in the project.
+- **API keys:** the deploy key cannot manage IAM, so all three keys are created by hand in the console (step 4).
+  The backup and scheduler keys are passed to OpenTofu from GitHub secrets, so they are in the OpenTofu state.
+  The power workflow's key is only used by GitHub and never reaches OpenTofu.
 
 ## First-time setup
 
-1. **Deploy prerequisites.** The API key in the `SCALEWAY_ACCESS_KEY`/`SCALEWAY_SECRET_KEY` secrets must be
-   allowed to create IAM applications, policies and API keys at the organization level (for example the
-   `IAMManager` permission set), in addition to what the website needs.
+1. **Deploy prerequisites.** Besides what the website needs, the API key in the
+   `SCALEWAY_ACCESS_KEY`/`SCALEWAY_SECRET_KEY` secrets must be allowed to manage Instances and Serverless
+   Jobs in the project. It needs no IAM permissions.
 2. **Your SSH key.** Add your public SSH key under IAM → SSH keys in the Scaleway console. New servers get it
    automatically; there is no password login.
 3. **Backup SSH key, before the first deploy.** The Foundry power workflow uses its own SSH key to back up the
@@ -51,18 +54,39 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
    ```
 
    The deploy stops with an error if `backend/foundry/backup-trigger.pub` is missing.
-4. **Deploy.** Merge to `main`. The deploy workflow creates the project, server, bucket, nightly job and the
-   `foundry-github-power` IAM application. Note the `foundry_ipv4` output in the workflow log (or the
-   server's IP in the console).
-5. **API key for the Foundry power workflow.** In the Scaleway console, go to IAM → Applications →
-   `foundry-github-power` → API keys → Generate API key. Choose the website's project as the default project
-   and set an expiry date (for example a year) as a reminder to rotate it. Save the **secret key** as a GitHub secret:
+4. **API keys, before the first deploy.** In the Scaleway console, under IAM → Applications, create three
+   applications. Give each a policy with one rule for the website's project and the permission set below,
+   then generate an API key for it with the website's project as the default project:
+
+   | Application | Permission set | What uses it |
+   |---|---|---|
+   | `foundry-backup` | `ObjectStorageFullAccess` | The server, to write backups |
+   | `foundry-scheduler` | `InstancesFullAccess` | The nightly power-off job |
+   | `foundry-github-power` | `InstancesFullAccess` | The Foundry power workflow |
+
+   Save the keys as GitHub secrets (each command asks for the value):
 
    ```sh
-   gh secret set FOUNDRY_POWER_SECRET_KEY --env foundry-server-power      # paste the secret key when asked
+   gh secret set FOUNDRY_BACKUP_ACCESS_KEY        # foundry-backup access key
+   gh secret set FOUNDRY_BACKUP_SECRET_KEY        # foundry-backup secret key
+   gh secret set FOUNDRY_SCHEDULER_SECRET_KEY     # foundry-scheduler secret key
+   gh secret set FOUNDRY_POWER_SECRET_KEY --env foundry-server-power      # foundry-github-power secret key
    ```
 
-   The key is created by hand, not by OpenTofu, so it is never stored in the OpenTofu state.
+   The first three are repository secrets, because both the plan and the deploy workflow pass them to
+   OpenTofu. The deploy stops with an error if they are missing. Set an expiry date on the power key (for
+   example a year) as a reminder to rotate it. An expired backup or scheduler key fails silently, at night,
+   so give those no expiry date or a reminder of their own.
+
+   Optionally, narrow each policy rule with a **resource-level condition** on the resource name (step 4 of
+   the rule in the console): the bucket name `lnybro-foundry-backups` for `foundry-backup`, and the server
+   name `foundry` for the two instance applications. Without it, the backup key can reach every bucket in
+   the project, including the website bucket. Resource-level conditions are new and only supported for some
+   products, so check they work after the deploy (see *Check the key conditions* below). With the conditions
+   in place, renaming the bucket (`foundry_backup_bucket_name`) or the server in `infrastructure/foundry.tf`
+   breaks the keys until the conditions are updated to match.
+5. **Deploy.** Merge to `main`. The deploy workflow creates the server, bucket and nightly job. Note the
+   `foundry_ipv4` output in the workflow log (or the server's IP in the console).
 6. **DNS.** At the `lnybro.dk` registrar, add an `A` record: `foundry` → the `foundry_ipv4` address.
    Caddy keeps retrying the certificate until the record resolves.
 7. **Install Foundry.** First-boot setup takes a few minutes. Then:
@@ -82,6 +106,18 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
 
 Remember that the server may be powered off: start it with the **Foundry power** workflow first if needed.
 
+## Check the key conditions
+
+If the IAM policies have resource-level conditions (step 4), check once after the first deploy that they
+allow what is needed and nothing more:
+
+- **Backup key:** on the server, run `set -a; . /etc/foundry/backup.env; set +a`. Then
+  `rclone lsd "backup:$BACKUP_BUCKET"` should work and `rclone lsd "backup:<website bucket>"` should be refused.
+  Also run a manual backup (below).
+- **Power key:** run the Foundry power workflow with `poweron`, then with `poweroff`.
+- **Scheduler key:** the morning after, check the last run of the `foundry-stop-nightly` job under Serverless
+  Jobs in the console.
+
 ## Maintenance
 
 - **Update Foundry:** run `install-foundry.sh` again with a new timed URL. Worlds are kept; the previous
@@ -96,6 +132,14 @@ Remember that the server may be powered off: start it with the **Foundry power**
 - **Rotate the power API key** (before it expires): generate a new API key for the `foundry-github-power`
   application in the console, save it with `gh secret set FOUNDRY_POWER_SECRET_KEY --env foundry-server-power`, run the Foundry power
   workflow once to check it works, then delete the old API key.
+- **Rotate the scheduler API key:** generate a new API key for `foundry-scheduler`, save it with
+  `gh secret set FOUNDRY_SCHEDULER_SECRET_KEY`, and wait for the next deploy to update the job before deleting
+  the old key.
+- **Rotate the backup API key:** generate a new API key for `foundry-backup` and save both halves with
+  `gh secret set FOUNDRY_BACKUP_ACCESS_KEY` and `gh secret set FOUNDRY_BACKUP_SECRET_KEY`, so a new server
+  gets it. cloud-init does not run again on an existing server, so also put the new keys into
+  `RCLONE_CONFIG_BACKUP_ACCESS_KEY_ID` and `RCLONE_CONFIG_BACKUP_SECRET_ACCESS_KEY` in `/etc/foundry/backup.env`,
+  run a manual backup to check it, then delete the old key.
 - **Rotate the backup SSH key:** generate a new key pair as in step 3 and commit the new `backup-trigger.pub`.
   cloud-init does not run again on an existing server, so also replace the key on the server: as root, put
   the new line into `/home/backup-trigger/.ssh/authorized_keys` with the same `command="…",restrict` prefix as the
