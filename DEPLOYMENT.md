@@ -56,7 +56,7 @@ Certificate issuance starts after the domain names are attached to Edge Services
 
 ## Foundry VTT server
 
-`infrastructure/foundry.tf` creates a separate Scaleway project `foundry` with the Foundry server, its backup bucket and a nightly power-off job. This needs the deploy API key to be allowed to create projects and IAM applications, policies and API keys.
+`infrastructure/foundry.tf` creates the Foundry server, its backup bucket and a nightly power-off job in the same Scaleway project as the website. This needs the deploy API key to be allowed to create IAM applications, policies and API keys.
 
 Before the first deployment, generate the backup SSH key pair and commit its public half as `backend/foundry/backup-trigger.pub`; the deploy fails without it. After deployment, add an `A` record for `foundry` at the registrar pointing at the `foundry_ipv4` output, then install Foundry. Both steps are described in [backend/foundry/README.md](backend/foundry/README.md).
 
@@ -64,5 +64,5 @@ The **Foundry power** workflow (`foundry-power.yml`) starts or stops the server 
 
 | Secret | Value |
 |---|---|
-| `FOUNDRY_POWER_SECRET_KEY` | API key of the `foundry-github-power` IAM application (created in the console), which can only manage instances in the `foundry` project. Rotate it before its expiry date. |
+| `FOUNDRY_POWER_SECRET_KEY` | API key of the `foundry-github-power` IAM application (created in the console), which can only manage instances in the Scaleway project. Rotate it before its expiry date. |
 | `FOUNDRY_BACKUP_SSH_KEY` | Private half of the backup SSH key, which can only start a backup on the server. Used before a power-off. |
