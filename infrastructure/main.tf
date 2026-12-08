@@ -2,10 +2,10 @@ terraform {
   required_providers {
     scaleway = {
       source  = "scaleway/scaleway"
-      version = "~> 2.57"
+      version = "2.94.1"
     }
   }
-  required_version = ">= 1.6"
+  required_version = "1.12.3"
 
   backend "s3" {}
 }
