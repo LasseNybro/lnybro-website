@@ -56,7 +56,13 @@ Certificate issuance starts after the domain names are attached to Edge Services
 
 ## Foundry VTT server
 
-`infrastructure/foundry.tf` creates the Foundry server, its backup bucket and a nightly power-off job in the same Scaleway project as the website. This needs the deploy API key to be allowed to create IAM applications, policies and API keys.
+`infrastructure/foundry.tf` creates the Foundry server, its backup bucket and a nightly power-off job in the same Scaleway project as the website. The deploy API key needs no IAM permissions: the IAM applications and API keys for the server's backups, the nightly job and the power workflow are created by hand in the console, and the first two reach OpenTofu through these repository secrets (they are in the OpenTofu state):
+
+| Secret | Value |
+|---|---|
+| `FOUNDRY_BACKUP_ACCESS_KEY` | Access key of the `foundry-backup` IAM application (`ObjectStorageFullAccess` in the project). Written into the server's cloud-init. |
+| `FOUNDRY_BACKUP_SECRET_KEY` | Secret key of the `foundry-backup` IAM application. |
+| `FOUNDRY_SCHEDULER_SECRET_KEY` | Secret key of the `foundry-scheduler` IAM application (`InstancesFullAccess` in the project), used by the nightly power-off job. |
 
 Before the first deployment, generate the backup SSH key pair and commit its public half as `backend/foundry/backup-trigger.pub`; the deploy fails without it. After deployment, add an `A` record for `foundry` at the registrar pointing at the `foundry_ipv4` output, then install Foundry. Both steps are described in [backend/foundry/README.md](backend/foundry/README.md).
 

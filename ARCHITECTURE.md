@@ -49,7 +49,7 @@ flowchart TB
     gh -->|run workflow| power
     pw -->|start / stop server| foundry
 
-    secrets{{"GitHub secrets<br/>SCALEWAY_ACCESS_KEY · SECRET_KEY<br/>PROJECT_ID · WEBSITE_BUCKET"}}
+    secrets{{"GitHub secrets<br/>SCALEWAY_ACCESS_KEY · SECRET_KEY<br/>PROJECT_ID · WEBSITE_BUCKET<br/>FOUNDRY_BACKUP_ACCESS_KEY · _SECRET_KEY<br/>FOUNDRY_SCHEDULER_SECRET_KEY"}}
     secrets -.-> pr
     secrets -.-> deploy
     powerkey{{"Environment secrets (foundry-server-power)<br/>FOUNDRY_POWER_SECRET_KEY<br/>FOUNDRY_BACKUP_SSH_KEY"}}

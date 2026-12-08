@@ -5,8 +5,12 @@
 #
 # The server code (cloud-init, systemd units, scripts) lives in backend/foundry/.
 #
-# Everything lives in the website's Scaleway project (var.scaleway_project_id). The API keys
-# handed to the server, the scheduler and the power workflow are limited to that project.
+# Everything lives in the website's Scaleway project (var.scaleway_project_id).
+#
+# The deploy key has no IAM permissions, so the IAM applications, policies and API keys for the
+# server's backups, the nightly job and the power workflow are created by hand in the console.
+# The backup and scheduler keys reach OpenTofu as variables from GitHub secrets, and end up in the
+# OpenTofu state because they are written into cloud-init and the job's environment.
 #
 # Manual steps that OpenTofu cannot do (see backend/foundry/README.md):
 # - Point an A record for var.foundry_domain at the foundry_ipv4 output, at the registrar.
@@ -42,6 +46,26 @@ variable "foundry_timezone" {
   default     = "Europe/Copenhagen"
 }
 
+variable "foundry_backup_access_key" {
+  type        = string
+  description = "Access key of the foundry-backup IAM application (ObjectStorageFullAccess in the project), created by hand. Written into the server's cloud-init."
+  default     = ""
+}
+
+variable "foundry_backup_secret_key" {
+  type        = string
+  description = "Secret key of the foundry-backup IAM application, created by hand. Written into the server's cloud-init."
+  default     = ""
+  sensitive   = true
+}
+
+variable "foundry_scheduler_secret_key" {
+  type        = string
+  description = "Secret key of the foundry-scheduler IAM application (InstancesFullAccess in the project), created by hand. Used by the nightly power-off job."
+  default     = ""
+  sensitive   = true
+}
+
 locals {
   foundry_backend_dir = "${path.module}/../backend/foundry"
 
@@ -63,114 +87,6 @@ locals {
   # Scheduled starts can be added here, e.g. start-weekdays = { action = "poweron", cron = "0 16 * * 1-5" }.
   foundry_power_schedule = {
     stop-nightly = { action = "poweroff", cron = "0 0 * * *" }
-  }
-}
-
-# --- Access ---
-
-# Key used by the server to write backups. Object Storage access is limited to the project, so it
-# can also reach the project's other buckets.
-resource "scaleway_iam_application" "foundry_backup" {
-  name            = "foundry-backup"
-  description     = "Writes Foundry backups from the Foundry server"
-  organization_id = data.scaleway_account_project.website.organization_id
-
-  lifecycle {
-    enabled = var.enable_foundry
-  }
-}
-
-resource "scaleway_iam_policy" "foundry_backup" {
-  name            = "foundry-backup"
-  organization_id = data.scaleway_account_project.website.organization_id
-  application_id  = scaleway_iam_application.foundry_backup.id
-
-  rule {
-    project_ids          = [var.scaleway_project_id]
-    permission_set_names = ["ObjectStorageFullAccess"]
-  }
-
-  lifecycle {
-    enabled = var.enable_foundry
-  }
-}
-
-resource "scaleway_iam_api_key" "foundry_backup" {
-  application_id     = scaleway_iam_application.foundry_backup.id
-  default_project_id = var.scaleway_project_id
-  description        = "Foundry server backups"
-
-  lifecycle {
-    enabled = var.enable_foundry
-  }
-}
-
-# Key used by the scheduled jobs to power the server on or off.
-resource "scaleway_iam_application" "foundry_scheduler" {
-  name            = "foundry-scheduler"
-  description     = "Powers the Foundry server on and off on a schedule"
-  organization_id = data.scaleway_account_project.website.organization_id
-
-  lifecycle {
-    enabled = var.enable_foundry
-  }
-}
-
-resource "scaleway_iam_policy" "foundry_scheduler" {
-  name            = "foundry-scheduler"
-  organization_id = data.scaleway_account_project.website.organization_id
-  application_id  = scaleway_iam_application.foundry_scheduler.id
-
-  rule {
-    project_ids          = [var.scaleway_project_id]
-    permission_set_names = ["InstancesFullAccess"]
-  }
-
-  lifecycle {
-    enabled = var.enable_foundry
-  }
-}
-
-resource "scaleway_iam_api_key" "foundry_scheduler" {
-  application_id     = scaleway_iam_application.foundry_scheduler.id
-  default_project_id = var.scaleway_project_id
-  description        = "Foundry power schedule"
-
-  lifecycle {
-    enabled = var.enable_foundry
-  }
-}
-
-# Application for the "Foundry power" GitHub workflow. Separate from the scheduler so it can be
-# revoked on its own, and so the workflow does not depend on the short-lived deploy key.
-# InstancesFullAccess is the narrowest permission set that can power servers on and off; it is
-# limited to the project, where this is the only server.
-#
-# Its API key is deliberately not created here: it is only used by GitHub, so it is created and
-# rotated by hand in the console and stored as the FOUNDRY_POWER_SECRET_KEY secret. That keeps the
-# secret out of the OpenTofu state, and a rotation never breaks the workflow halfway.
-resource "scaleway_iam_application" "foundry_github_power" {
-  name            = "foundry-github-power"
-  description     = "Starts and stops the Foundry server from the Foundry power GitHub workflow"
-  organization_id = data.scaleway_account_project.website.organization_id
-
-  lifecycle {
-    enabled = var.enable_foundry
-  }
-}
-
-resource "scaleway_iam_policy" "foundry_github_power" {
-  name            = "foundry-github-power"
-  organization_id = data.scaleway_account_project.website.organization_id
-  application_id  = scaleway_iam_application.foundry_github_power.id
-
-  rule {
-    project_ids          = [var.scaleway_project_id]
-    permission_set_names = ["InstancesFullAccess"]
-  }
-
-  lifecycle {
-    enabled = var.enable_foundry
   }
 }
 
@@ -272,8 +188,8 @@ resource "scaleway_instance_server" "foundry" {
     timezone            = var.foundry_timezone
     backup_bucket       = var.foundry_backup_bucket_name
     backup_region       = var.scaleway_region
-    backup_access_key   = scaleway_iam_api_key.foundry_backup.access_key
-    backup_secret_key   = scaleway_iam_api_key.foundry_backup.secret_key
+    backup_access_key   = var.foundry_backup_access_key
+    backup_secret_key   = var.foundry_backup_secret_key
     foundry_service_b64 = filebase64("${local.foundry_backend_dir}/foundry.service")
     backup_service_b64  = filebase64("${local.foundry_backend_dir}/foundry-backup.service")
     backup_timer_b64    = filebase64("${local.foundry_backend_dir}/foundry-backup.timer")
@@ -297,6 +213,11 @@ resource "scaleway_instance_server" "foundry" {
     precondition {
       condition     = startswith(local.foundry_backup_trigger_public_key, "ssh-")
       error_message = "backend/foundry/backup-trigger.pub is missing or is not an SSH public key. Generate the backup key pair first, as described in backend/foundry/README.md."
+    }
+
+    precondition {
+      condition     = var.foundry_backup_access_key != "" && var.foundry_backup_secret_key != ""
+      error_message = "The Foundry backup key is missing. Create the foundry-backup application and its API key, and set the FOUNDRY_BACKUP_ACCESS_KEY and FOUNDRY_BACKUP_SECRET_KEY secrets, as described in backend/foundry/README.md."
     }
   }
 }
@@ -324,12 +245,19 @@ resource "scaleway_job_definition" "foundry_power" {
     ACTION         = each.value.action
     SCW_ZONE       = var.scaleway_zone
     SERVER_ID      = split("/", scaleway_instance_server.foundry.id)[1]
-    SCW_SECRET_KEY = scaleway_iam_api_key.foundry_scheduler.secret_key
+    SCW_SECRET_KEY = var.foundry_scheduler_secret_key
   }
 
   cron {
     schedule = each.value.cron
     timezone = var.foundry_timezone
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.foundry_scheduler_secret_key != ""
+      error_message = "The Foundry scheduler key is missing. Create the foundry-scheduler application and its API key, and set the FOUNDRY_SCHEDULER_SECRET_KEY secret, as described in backend/foundry/README.md."
+    }
   }
 }
 

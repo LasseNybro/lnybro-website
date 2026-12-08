@@ -26,7 +26,7 @@ jobs:
     environment: foundry-server-power
 
     env:
-      # Key limited to the Foundry project; created by infrastructure/foundry.tf.
+      # API key of the foundry-github-power application, created by hand; it can only manage instances.
       SCW_SECRET_KEY: ${{ secrets.FOUNDRY_POWER_SECRET_KEY }}
       SCW_ZONE: ${{ vars.SCALEWAY_ZONE || 'nl-ams-1' }}
 
