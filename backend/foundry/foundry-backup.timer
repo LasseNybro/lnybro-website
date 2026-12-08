@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up Foundry every night before the scheduled power-off
+
+[Timer]
+# Ten minutes before the 00:00 power-off job in infrastructure/foundry.tf.
+OnCalendar=*-*-* 23:50:00
+
+[Install]
+WantedBy=timers.target

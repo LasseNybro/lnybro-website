@@ -1,0 +1,23 @@
+[Unit]
+Description=Foundry Virtual Tabletop
+After=network-online.target
+Wants=network-online.target
+# Stays inactive until install-foundry.sh has installed Foundry.
+ConditionDirectoryNotEmpty=/opt/foundry/app
+
+[Service]
+Type=simple
+User=foundry
+Group=foundry
+ExecStart=/opt/foundry/bin/start-foundry.sh
+Restart=on-failure
+RestartSec=10
+# Give Foundry time to close its world databases cleanly.
+TimeoutStopSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

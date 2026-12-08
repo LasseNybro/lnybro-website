@@ -4,9 +4,9 @@
 
 - `infrastructure/`: OpenTofu configuration and Scaleway resources
 - `frontend/`: React application
-- `backend/`: Reserved for future backend code
+- `backend/`: Backend code. `backend/foundry/` holds the Foundry VTT server setup; see [backend/foundry/README.md](backend/foundry/README.md).
 
-Architecture diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) (CI/CD and state) and [frontend/ARCHITECTURE.md](frontend/ARCHITECTURE.md) (website infrastructure).
+Architecture diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) (CI/CD and state), [frontend/ARCHITECTURE.md](frontend/ARCHITECTURE.md) (website infrastructure) and [backend/foundry/ARCHITECTURE.md](backend/foundry/ARCHITECTURE.md) (Foundry VTT server).
 
 ## GitHub configuration
 
@@ -36,7 +36,7 @@ Create a GitHub environment named `production` if you want manual deployment app
 
 ## Behavior
 
-- Pull requests changing `infrastructure/` run formatting, validation, and `tofu plan`.
+- Pull requests changing `infrastructure/` or `backend/foundry/` run formatting, validation, and `tofu plan`.
 - Pull request plans do not apply infrastructure changes.
 - The plan result is posted as a comment on the pull request, with the plan in a collapsible section. Later runs update the same comment. A plan longer than GitHub's comment limit is left out, with a link to the workflow run instead. Secret values are replaced with `***` in the comment.
 - Pushes to `main` first apply the Scaleway infrastructure.
@@ -53,3 +53,16 @@ DNS is managed by hand at the `lnybro.dk` registrar, not by OpenTofu. After depl
 The bare domain `lnybro.dk` is not used: the registrar has no `ALIAS`/`ANAME` record type or redirect feature, and refuses a `CNAME` on `@`. The site is served only at `https://www.lnybro.dk`.
 
 Certificate issuance starts after the domain names are attached to Edge Services and the DNS records point to the pipeline.
+
+## Foundry VTT server
+
+`infrastructure/foundry.tf` creates a separate Scaleway project `foundry` with the Foundry server, its backup bucket and a nightly power-off job. This needs the deploy API key to be allowed to create projects and IAM applications, policies and API keys.
+
+Before the first deployment, generate the backup SSH key pair and commit its public half as `backend/foundry/backup-trigger.pub`; the deploy fails without it. After deployment, add an `A` record for `foundry` at the registrar pointing at the `foundry_ipv4` output, then install Foundry. Both steps are described in [backend/foundry/README.md](backend/foundry/README.md).
+
+The **Foundry power** workflow (`foundry-power.yml`) starts or stops the server by hand; it is the only way the server is powered on. It runs in the GitHub environment `foundry-server-power` and uses two secrets of that environment (not repository secrets), created by hand, and are never in the OpenTofu state, because only GitHub uses them:
+
+| Secret | Value |
+|---|---|
+| `FOUNDRY_POWER_SECRET_KEY` | API key of the `foundry-github-power` IAM application (created in the console), which can only manage instances in the `foundry` project. Rotate it before its expiry date. |
+| `FOUNDRY_BACKUP_SSH_KEY` | Private half of the backup SSH key, which can only start a backup on the server. Used before a power-off. |

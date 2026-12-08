@@ -6,6 +6,7 @@ on:
       - 'infrastructure/**/*.tf'
       - 'infrastructure/.terraform.lock.hcl'
       - 'frontend/**'
+      - 'backend/foundry/**'
       - '.github/workflows/pull-request.yml'
 
 permissions:

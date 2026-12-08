@@ -1,0 +1,94 @@
+name: Foundry power
+
+# Starts or stops the Foundry server. This is the only way it is powered on. A server started here
+# keeps running until it is stopped here or by the nightly 00:00 power-off job.
+# Before a power-off it backs up the server over SSH; if the backup fails, the server stays on.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Start or stop the Foundry server
+        type: choice
+        options:
+          - poweron
+          - poweroff
+        default: poweron
+
+permissions:
+  contents: read
+
+jobs:
+  power:
+    name: Power ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    # Both secrets below are environment secrets, readable only by jobs that use this environment.
+    environment: foundry-server-power
+
+    env:
+      # Key limited to the Foundry project; created by infrastructure/foundry.tf.
+      SCW_SECRET_KEY: ${{ secrets.FOUNDRY_POWER_SECRET_KEY }}
+      SCW_ZONE: ${{ vars.SCALEWAY_ZONE || 'nl-ams-1' }}
+
+    steps:
+      - name: Check the key is set
+        run: |
+          if [[ -z "$SCW_SECRET_KEY" ]]; then
+            echo "GitHub secret FOUNDRY_POWER_SECRET_KEY is missing. See backend/foundry/README.md."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Find the Foundry server
+        id: server
+        run: |
+          server=$(curl -fsS -H "X-Auth-Token: $SCW_SECRET_KEY" \
+            "https://api.scaleway.com/instance/v1/zones/$SCW_ZONE/servers?name=foundry&tags=foundry" \
+            | jq -c '[.servers[] | select(.name == "foundry")][0] // empty')
+          if [[ -z "$server" ]]; then
+            echo "No server named foundry found in $SCW_ZONE."
+            exit 1
+          fi
+          {
+            echo "id=$(jq -r '.id' <<< "$server")"
+            echo "state=$(jq -r '.state' <<< "$server")"
+            echo "ip=$(jq -r '(.public_ips[0].address // .public_ip.address // "")' <<< "$server")"
+          } >> "$GITHUB_OUTPUT"
+
+      # The key can only start foundry-backup.service, which stops Foundry and syncs its data to
+      # the backup bucket. systemctl waits until the backup is done; a failure stops the job here.
+      - name: Back up before powering off
+        if: inputs.action == 'poweroff' && steps.server.outputs.state == 'running'
+        timeout-minutes: 30
+        env:
+          SSH_KEY: ${{ secrets.FOUNDRY_BACKUP_SSH_KEY }}
+          SERVER_IP: ${{ steps.server.outputs.ip }}
+        run: |
+          if [[ -z "$SSH_KEY" ]]; then
+            echo "GitHub secret FOUNDRY_BACKUP_SSH_KEY is missing, so the server was not powered off. See backend/foundry/README.md."
+            exit 1
+          fi
+          if [[ -z "$SERVER_IP" ]]; then
+            echo "The server has no public IP, so it could not be backed up."
+            exit 1
+          fi
+          key_file=$(mktemp)
+          trap 'rm -f "$key_file"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          # The host key is not known in advance. The key can only start a backup, so connecting
+          # to an impostor could not do harm beyond a failed backup.
+          ssh -i "$key_file" \
+            -o StrictHostKeyChecking=accept-new \
+            -o UserKnownHostsFile=/dev/null \
+            -o ConnectTimeout=30 \
+            "backup-trigger@$SERVER_IP"
+          echo "Backup done."
+
+      - name: Power ${{ inputs.action }}
+        env:
+          ACTION: ${{ inputs.action }}
+          SERVER_ID: ${{ steps.server.outputs.id }}
+        run: sh backend/foundry/scheduler/power.sh
