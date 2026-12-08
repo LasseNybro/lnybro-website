@@ -37,8 +37,10 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
 1. **Deploy prerequisites.** Besides what the website needs, the API key in the
    `SCALEWAY_ACCESS_KEY`/`SCALEWAY_SECRET_KEY` secrets must be allowed to manage Instances and Serverless
    Jobs in the project. It needs no IAM permissions.
-2. **Your SSH key.** Add your public SSH key under IAM → SSH keys in the Scaleway console. New servers get it
-   automatically; there is no password login.
+2. **Your SSH key, before the first deploy.** In the Scaleway console, open the website's project dashboard →
+   **Credentials** → SSH keys → add your public key (for example `~/.ssh/id_rsa.pub`). Keys belong to a project,
+   and a server only gets the keys its project had when it was created; there is no password login. A key
+   added later has to be put on the server by hand, or the server recreated.
 3. **Backup SSH key, before the first deploy.** The Foundry power workflow uses its own SSH key to back up the
    server before a manual power-off. It logs in as the `backup-trigger` user, and the only thing it can do is
    start `foundry-backup.service`. Generate the key pair yourself, so the private key is never in the OpenTofu
