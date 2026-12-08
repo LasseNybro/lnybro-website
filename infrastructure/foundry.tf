@@ -28,9 +28,11 @@ variable "foundry_domain" {
   default     = "foundry.lnybro.dk"
 }
 
+# The foundry-backup IAM policy (made by hand) has a resource-level condition on this bucket name.
+# Renaming the bucket means updating that condition too, or backups fail.
 variable "foundry_backup_bucket_name" {
   type        = string
-  description = "Globally unique name for the Foundry backup bucket"
+  description = "Globally unique name for the Foundry backup bucket. The foundry-backup IAM policy's name condition must match it."
   default     = "lnybro-foundry-backups"
 }
 
@@ -168,6 +170,10 @@ resource "scaleway_instance_security_group" "foundry" {
 
 # The disk is block storage, not local storage: powering off a server with local storage copies
 # the whole disk away and back, which makes every start slow.
+#
+# The name "foundry" is used elsewhere: the foundry-scheduler and foundry-github-power IAM policies
+# (made by hand) have a resource-level condition on it, and the Foundry power workflow finds the
+# server by it. Renaming the server means updating both, or powering it on and off fails.
 resource "scaleway_instance_server" "foundry" {
   name              = "foundry"
   type              = "DEV1-S"

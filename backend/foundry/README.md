@@ -77,6 +77,14 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
    OpenTofu. The deploy stops with an error if they are missing. Set an expiry date on the power key (for
    example a year) as a reminder to rotate it. An expired backup or scheduler key fails silently, at night,
    so give those no expiry date or a reminder of their own.
+
+   Optionally, narrow each policy rule with a **resource-level condition** on the resource name (step 4 of
+   the rule in the console): the bucket name `lnybro-foundry-backups` for `foundry-backup`, and the server
+   name `foundry` for the two instance applications. Without it, the backup key can reach every bucket in
+   the project, including the website bucket. Resource-level conditions are new and only supported for some
+   products, so check they work after the deploy (see *Check the key conditions* below). With the conditions
+   in place, renaming the bucket (`foundry_backup_bucket_name`) or the server in `infrastructure/foundry.tf`
+   breaks the keys until the conditions are updated to match.
 5. **Deploy.** Merge to `main`. The deploy workflow creates the server, bucket and nightly job. Note the
    `foundry_ipv4` output in the workflow log (or the server's IP in the console).
 6. **DNS.** At the `lnybro.dk` registrar, add an `A` record: `foundry` → the `foundry_ipv4` address.
@@ -97,6 +105,18 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
    can open the setup screen.
 
 Remember that the server may be powered off: start it with the **Foundry power** workflow first if needed.
+
+## Check the key conditions
+
+If the IAM policies have resource-level conditions (step 4), check once after the first deploy that they
+allow what is needed and nothing more:
+
+- **Backup key:** on the server, run `set -a; . /etc/foundry/backup.env; set +a`. Then
+  `rclone lsd "backup:$BACKUP_BUCKET"` should work and `rclone lsd "backup:<website bucket>"` should be refused.
+  Also run a manual backup (below).
+- **Power key:** run the Foundry power workflow with `poweron`, then with `poweroff`.
+- **Scheduler key:** the morning after, check the last run of the `foundry-stop-nightly` job under Serverless
+  Jobs in the console.
 
 ## Maintenance
 
