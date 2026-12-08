@@ -95,8 +95,22 @@ write_files:
 runcmd:
   # Foundry v14 and newer need Node.js 24 (LTS until April 2028); Ubuntu's own package is too old.
   # Foundry v13 and older do not run on Node.js 24.
-  - curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
-  - apt-get install -y nodejs
+  # The setup script is downloaded to a file first: piped into bash, a failed download runs an empty
+  # script that "succeeds", and apt then installs Ubuntu's old Node.js instead. Retried, because the
+  # network can still be settling on first boot. The version check makes a failure show up in
+  # /var/log/cloud-init-output.log and `cloud-init status`.
+  # It runs as its own bash command, so set -e does not affect the commands after it.
+  - - bash
+    - -c
+    - |
+      set -e
+      for attempt in 1 2 3 4 5; do
+        curl -fsSL https://deb.nodesource.com/setup_24.x -o /tmp/nodesource_setup.sh && break
+        sleep 10
+      done
+      bash /tmp/nodesource_setup.sh
+      apt-get install -y nodejs
+      node --version | grep -q '^v24\.' || { echo "Node.js 24 was not installed: $(node --version)"; exit 1; }
   - mkdir -p /opt/foundry/app
   - chown -R foundry:foundry /opt/foundry/app /opt/foundry/data
   - systemctl daemon-reload
