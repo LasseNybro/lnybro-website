@@ -5,8 +5,8 @@
 #
 # The server code (cloud-init, systemd units, scripts) lives in backend/foundry/.
 #
-# Everything lives in its own Scaleway project, so the API keys handed to the server and to the
-# scheduler can only reach Foundry resources, never the website or the OpenTofu state bucket.
+# Everything lives in the website's Scaleway project (var.scaleway_project_id). The API keys
+# handed to the server, the scheduler and the power workflow are limited to that project.
 #
 # Manual steps that OpenTofu cannot do (see backend/foundry/README.md):
 # - Point an A record for var.foundry_domain at the foundry_ipv4 output, at the registrar.
@@ -66,19 +66,10 @@ locals {
   }
 }
 
-# --- Project and access ---
+# --- Access ---
 
-resource "scaleway_account_project" "foundry" {
-  name            = "foundry"
-  description     = "Foundry VTT server at ${var.foundry_domain}"
-  organization_id = data.scaleway_account_project.website.organization_id
-
-  lifecycle {
-    enabled = var.enable_foundry
-  }
-}
-
-# Key used by the server to write backups. Object Storage access is limited to the Foundry project.
+# Key used by the server to write backups. Object Storage access is limited to the project, so it
+# can also reach the project's other buckets.
 resource "scaleway_iam_application" "foundry_backup" {
   name            = "foundry-backup"
   description     = "Writes Foundry backups from the Foundry server"
@@ -95,7 +86,7 @@ resource "scaleway_iam_policy" "foundry_backup" {
   application_id  = scaleway_iam_application.foundry_backup.id
 
   rule {
-    project_ids          = [scaleway_account_project.foundry.id]
+    project_ids          = [var.scaleway_project_id]
     permission_set_names = ["ObjectStorageFullAccess"]
   }
 
@@ -106,7 +97,7 @@ resource "scaleway_iam_policy" "foundry_backup" {
 
 resource "scaleway_iam_api_key" "foundry_backup" {
   application_id     = scaleway_iam_application.foundry_backup.id
-  default_project_id = scaleway_account_project.foundry.id
+  default_project_id = var.scaleway_project_id
   description        = "Foundry server backups"
 
   lifecycle {
@@ -131,7 +122,7 @@ resource "scaleway_iam_policy" "foundry_scheduler" {
   application_id  = scaleway_iam_application.foundry_scheduler.id
 
   rule {
-    project_ids          = [scaleway_account_project.foundry.id]
+    project_ids          = [var.scaleway_project_id]
     permission_set_names = ["InstancesFullAccess"]
   }
 
@@ -142,7 +133,7 @@ resource "scaleway_iam_policy" "foundry_scheduler" {
 
 resource "scaleway_iam_api_key" "foundry_scheduler" {
   application_id     = scaleway_iam_application.foundry_scheduler.id
-  default_project_id = scaleway_account_project.foundry.id
+  default_project_id = var.scaleway_project_id
   description        = "Foundry power schedule"
 
   lifecycle {
@@ -153,7 +144,7 @@ resource "scaleway_iam_api_key" "foundry_scheduler" {
 # Application for the "Foundry power" GitHub workflow. Separate from the scheduler so it can be
 # revoked on its own, and so the workflow does not depend on the short-lived deploy key.
 # InstancesFullAccess is the narrowest permission set that can power servers on and off; it is
-# limited to the Foundry project, which only holds this server.
+# limited to the project, where this is the only server.
 #
 # Its API key is deliberately not created here: it is only used by GitHub, so it is created and
 # rotated by hand in the console and stored as the FOUNDRY_POWER_SECRET_KEY secret. That keeps the
@@ -174,7 +165,7 @@ resource "scaleway_iam_policy" "foundry_github_power" {
   application_id  = scaleway_iam_application.foundry_github_power.id
 
   rule {
-    project_ids          = [scaleway_account_project.foundry.id]
+    project_ids          = [var.scaleway_project_id]
     permission_set_names = ["InstancesFullAccess"]
   }
 
@@ -190,7 +181,7 @@ resource "scaleway_iam_policy" "foundry_github_power" {
 resource "scaleway_object_bucket" "foundry_backups" {
   name          = var.foundry_backup_bucket_name
   region        = var.scaleway_region
-  project_id    = scaleway_account_project.foundry.id
+  project_id    = var.scaleway_project_id
   force_destroy = true
 
   lifecycle_rule {
@@ -217,7 +208,7 @@ resource "scaleway_object_bucket" "foundry_backups" {
 resource "scaleway_instance_ip" "foundry" {
   type       = "routed_ipv4"
   zone       = var.scaleway_zone
-  project_id = scaleway_account_project.foundry.id
+  project_id = var.scaleway_project_id
 
   lifecycle {
     enabled = var.enable_foundry
@@ -227,7 +218,7 @@ resource "scaleway_instance_ip" "foundry" {
 resource "scaleway_instance_security_group" "foundry" {
   name                    = "foundry"
   zone                    = var.scaleway_zone
-  project_id              = scaleway_account_project.foundry.id
+  project_id              = var.scaleway_project_id
   inbound_default_policy  = "drop"
   outbound_default_policy = "accept"
 
@@ -266,7 +257,7 @@ resource "scaleway_instance_server" "foundry" {
   type              = "DEV1-S"
   image             = "ubuntu_noble"
   zone              = var.scaleway_zone
-  project_id        = scaleway_account_project.foundry.id
+  project_id        = var.scaleway_project_id
   ip_id             = scaleway_instance_ip.foundry.id
   security_group_id = scaleway_instance_security_group.foundry.id
 
@@ -319,7 +310,7 @@ resource "scaleway_job_definition" "foundry_power" {
 
   name                   = "foundry-${each.key}"
   description            = "${each.value.action} the Foundry server (${each.value.cron}, ${var.foundry_timezone})"
-  project_id             = scaleway_account_project.foundry.id
+  project_id             = var.scaleway_project_id
   region                 = var.scaleway_region
   image_uri              = "docker.io/curlimages/curl:8.11.1"
   cpu_limit              = 140
@@ -350,9 +341,4 @@ output "foundry_ipv4" {
 output "foundry_url" {
   description = "Foundry VTT URL"
   value       = var.enable_foundry ? "https://${var.foundry_domain}" : null
-}
-
-output "foundry_project_id" {
-  description = "Scaleway project holding the Foundry resources"
-  value       = try(scaleway_account_project.foundry.id, null)
 }

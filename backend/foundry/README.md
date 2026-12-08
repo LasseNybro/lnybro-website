@@ -25,14 +25,15 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
 - **Backups:** at 23:50 Foundry is stopped and the data folder is synced to the `lnybro-foundry-backups` bucket:
   `current/` mirrors the data, and changed or deleted files are kept in `archive/<date>/` for 30 days.
   **Foundry closes at 23:50**, so games should wrap up before then.
-- **Isolation:** everything is in its own Scaleway project, `foundry`. The server's backup key, the
-  scheduler's key and the Foundry power workflow's key only have access to that project.
+- **Project:** everything is in the website's Scaleway project. The server's backup key, the scheduler's
+  key and the Foundry power workflow's key only have access to that project. The scheduler and power keys
+  can only manage instances; the backup key can reach every bucket in the project.
 
 ## First-time setup
 
 1. **Deploy prerequisites.** The API key in the `SCALEWAY_ACCESS_KEY`/`SCALEWAY_SECRET_KEY` secrets must be
-   allowed to create projects and IAM applications, policies and API keys at the organization level
-   (for example the `ProjectManager` and `IAMManager` permission sets), in addition to what the website needs.
+   allowed to create IAM applications, policies and API keys at the organization level (for example the
+   `IAMManager` permission set), in addition to what the website needs.
 2. **Your SSH key.** Add your public SSH key under IAM → SSH keys in the Scaleway console. New servers get it
    automatically; there is no password login.
 3. **Backup SSH key, before the first deploy.** The Foundry power workflow uses its own SSH key to back up the
@@ -54,7 +55,7 @@ The infrastructure is in [infrastructure/foundry.tf](../../infrastructure/foundr
    `foundry-github-power` IAM application. Note the `foundry_ipv4` output in the workflow log (or the
    server's IP in the console).
 5. **API key for the Foundry power workflow.** In the Scaleway console, go to IAM → Applications →
-   `foundry-github-power` → API keys → Generate API key. Choose the `foundry` project as the default project
+   `foundry-github-power` → API keys → Generate API key. Choose the website's project as the default project
    and set an expiry date (for example a year) as a reminder to rotate it. Save the **secret key** as a GitHub secret:
 
    ```sh
